@@ -1,4 +1,4 @@
-import { Plugin, WorkspaceLeaf } from "obsidian";
+import { Notice, Plugin, TFile, WorkspaceLeaf, normalizePath } from "obsidian";
 import {
 	DEFAULT_SETTINGS,
 	RedmineGanttSettings,
@@ -8,6 +8,8 @@ import { GanttView, VIEW_TYPE_REDMINE_GANTT } from "./gantt/GanttView";
 import { PlanModal } from "./plan/PlanModal";
 import { migratePlans } from "./plan/plans";
 import { RedmineWebView, VIEW_TYPE_REDMINE_WEB } from "./web/RedmineWebView";
+import { TicketTemplateModal } from "./template/TicketTemplateModal";
+import { SAMPLE_TEMPLATE } from "./template/template";
 
 export default class RedmineGanttPlugin extends Plugin {
 	settings: RedmineGanttSettings;
@@ -50,6 +52,33 @@ export default class RedmineGanttPlugin extends Plugin {
 			callback: () => void this.activateView(),
 		});
 
+		this.addRibbonIcon("copy-plus", "テンプレートからRedmineチケットを起票", () => {
+			new TicketTemplateModal(this.app, this).open();
+		});
+
+		this.addCommand({
+			id: "create-issue-from-template",
+			name: "テンプレートからチケットを起票",
+			callback: () => new TicketTemplateModal(this.app, this).open(),
+		});
+
+		this.addCommand({
+			id: "create-issue-from-current-note",
+			name: "現在のノートをテンプレートにしてチケットを起票",
+			checkCallback: (checking) => {
+				const file = this.app.workspace.getActiveFile();
+				if (!file || file.extension !== "md") return false;
+				if (!checking) new TicketTemplateModal(this.app, this, file).open();
+				return true;
+			},
+		});
+
+		this.addCommand({
+			id: "create-sample-template",
+			name: "チケットテンプレートのサンプルを作成",
+			callback: () => void this.createSampleTemplate(),
+		});
+
 		this.addSettingTab(new RedmineGanttSettingTab(this.app, this));
 	}
 
@@ -64,6 +93,24 @@ export default class RedmineGanttPlugin extends Plugin {
 			await leaf.setViewState({ type: VIEW_TYPE_REDMINE_GANTT, active: true });
 		}
 		await workspace.revealLeaf(leaf);
+	}
+
+	/** テンプレートフォルダに書き方の見本ノートを作って開く(既にあればそれを開く) */
+	async createSampleTemplate(): Promise<void> {
+		const folder = normalizePath(this.settings.templateFolder || "/");
+		const { vault } = this.app;
+		if (folder !== "/" && !vault.getAbstractFileByPath(folder)) {
+			await vault.createFolder(folder);
+		}
+		const path = normalizePath(`${folder}/月次リリース(サンプル).md`);
+		let file = vault.getAbstractFileByPath(path);
+		if (!file) {
+			file = await vault.create(path, SAMPLE_TEMPLATE);
+			new Notice(`サンプルを作成しました: ${path}`);
+		}
+		if (file instanceof TFile) {
+			await this.app.workspace.getLeaf(false).openFile(file);
+		}
 	}
 
 	/** Redmineの画面を右分割ペインのRedmineビューで開く(既に開いていればURLを差し替え) */

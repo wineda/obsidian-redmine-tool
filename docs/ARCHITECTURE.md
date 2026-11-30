@@ -66,6 +66,9 @@ obsidian-redmine-tool/
     │   ├── PlanPopover.ts # ガント上の予定/グループ入力ポップオーバー
     │   ├── colorPicker.ts # 色のメニュー・スウォッチ
     │   └── NameSuggest.ts # 担当者名のサジェスト
+    ├── template/
+    │   ├── template.ts            # チケットテンプレートの解析と変数置換(Obsidian非依存)
+    │   └── TicketTemplateModal.ts # テンプレートからの起票モーダル(入力欄+プレビュー、親→子の順に登録)
     ├── codeblock.ts       # ```redmine-gantt``` コードブロックプロセッサ(ノート埋め込み用)
     └── cache.ts           # 最終取得結果の保存(オフライン時・起動直後の表示用)
 ```
@@ -92,6 +95,8 @@ obsidian-redmine-tool/
 | `/issue_statuses.json` | 編集モーダルのステータス選択肢 | — |
 | `/projects/:id/memberships.json` | 編集モーダルの担当者候補 | `limit`/`offset` |
 | `PUT /issues/:id.json` | チケットのフィールド更新 | `status_id`, `assigned_to_id`, `start_date`, `due_date`, `done_ratio`, `custom_fields` |
+| `POST /issues.json` | テンプレートからのチケット登録 | `project_id`, `subject`, `description`, `tracker_id`, `parent_issue_id`, `assigned_to_id`, `fixed_version_id`, `start_date`, `due_date` |
+| `/projects/:id.json` | テンプレートの登録先プロジェクトとトラッカーの解決 | `include=trackers`(未対応なら `/trackers.json`) |
 | `/projects.json` | 設定画面のプロジェクト選択肢 | `limit`/`offset` |
 | `/projects/:id/versions.json` | マイルストーン表示 | — |
 

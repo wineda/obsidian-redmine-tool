@@ -2,6 +2,7 @@ import { requestUrl } from "obsidian";
 import type { GanttFilter, RedmineGanttSettings } from "../settings";
 import type {
 	RedmineIssue,
+	RedmineIssueCreate,
 	RedmineIssuesResponse,
 	RedmineIssueStatus,
 	RedmineIssueStatusesResponse,
@@ -12,6 +13,7 @@ import type {
 	RedmineProjectsResponse,
 	RedmineQueriesResponse,
 	RedmineQuery,
+	RedmineVersion,
 } from "./types";
 
 const PAGE_SIZE = 100;
@@ -26,7 +28,8 @@ export class RedmineApiError extends Error {
 
 /**
  * Redmine REST API クライアント。
- * 取得(GET)に加え、チケットのフィールド更新(PUT /issues/:id.json)に対応する。
+ * 取得(GET)に加え、チケットのフィールド更新(PUT /issues/:id.json)と
+ * 新規登録(POST /issues.json)に対応する。
  */
 export class RedmineClient {
 	constructor(private settings: RedmineGanttSettings) {}
@@ -40,7 +43,7 @@ export class RedmineClient {
 	}
 
 	private async request<T>(
-		method: "GET" | "PUT",
+		method: "GET" | "PUT" | "POST",
 		path: string,
 		params?: Record<string, string>,
 		body?: unknown
@@ -63,7 +66,8 @@ export class RedmineClient {
 		}
 
 		// 更新系はトラブル調査のためリクエスト/レスポンスをコンソールへ記録する
-		if (method === "PUT") {
+		const isWrite = method !== "GET";
+		if (isWrite) {
 			console.log(
 				`[Redmine Gantt] ${method} ${url} リクエスト`,
 				body !== undefined ? JSON.stringify(body) : "(ボディなし)"
@@ -88,7 +92,7 @@ export class RedmineClient {
 			);
 		}
 
-		if (method === "PUT") {
+		if (isWrite) {
 			console.log(
 				`[Redmine Gantt] ${method} ${url} レスポンス HTTP ${response.status}`,
 				response.text && response.text.length > 0 ? response.text.slice(0, 2000) : "(ボディなし)"
@@ -101,7 +105,9 @@ export class RedmineClient {
 		if (response.status === 403) {
 			throw new RedmineApiError(
 				403,
-				method === "PUT"
+				method === "POST"
+					? "登録が拒否されました。APIキーのユーザーにチケットの追加権限があるか確認してください。"
+					: method === "PUT"
 					? "更新が拒否されました。APIキーのユーザーにチケットの編集権限があるか確認してください。"
 					: "アクセスが拒否されました。REST APIが有効か(管理→設定→API)、プロジェクトの閲覧権限があるか確認してください。"
 			);
@@ -117,7 +123,7 @@ export class RedmineClient {
 			} catch {
 				// エラー詳細が取れない場合は既定メッセージ
 			}
-			throw new RedmineApiError(422, `Redmineが更新を受け付けませんでした:\n${details || "入力内容を確認してください。"}`);
+			throw new RedmineApiError(422, `Redmineが${method === "POST" ? "登録" : "更新"}を受け付けませんでした:\n${details || "入力内容を確認してください。"}`);
 		}
 		if (response.status >= 400) {
 			throw new RedmineApiError(response.status, `Redmine APIエラー (HTTP ${response.status}): ${path}`);
@@ -332,7 +338,7 @@ export class RedmineClient {
 	}
 
 	/** プロジェクトのメンバー(担当者候補)。権限等で取得できない場合は呼び出し側でフォールバックする */
-	async fetchProjectMembers(projectId: number): Promise<RedmineNamedRef[]> {
+	async fetchProjectMembers(projectId: number | string): Promise<RedmineNamedRef[]> {
 		const members: RedmineNamedRef[] = [];
 		const seen = new Set<number>();
 		let offset = 0;
@@ -358,6 +364,41 @@ export class RedmineClient {
 	/** チケットのフィールドを更新する(変更するフィールドのみ渡す) */
 	async updateIssue(issueId: number, payload: RedmineIssueUpdate): Promise<void> {
 		await this.request<void>("PUT", `/issues/${issueId}.json`, undefined, { issue: payload });
+	}
+
+	/** チケットを新規登録し、作成されたチケットを返す */
+	async createIssue(payload: RedmineIssueCreate): Promise<RedmineIssue> {
+		const res = await this.request<{ issue: RedmineIssue }>("POST", "/issues.json", undefined, {
+			issue: payload,
+		});
+		return res.issue;
+	}
+
+	/**
+	 * プロジェクトを識別子または数値IDで取得する。そのプロジェクトで使えるトラッカーも含める。
+	 * include=trackers に対応していないRedmineでは全トラッカーの一覧で代用する
+	 */
+	async fetchProjectWithTrackers(idOrIdentifier: string): Promise<RedmineProject> {
+		const res = await this.request<{ project: RedmineProject }>(
+			"GET",
+			`/projects/${encodeURIComponent(idOrIdentifier)}.json`,
+			{ include: "trackers" }
+		);
+		const project = res.project;
+		if (!project.trackers) {
+			const all = await this.request<{ trackers: RedmineNamedRef[] }>("GET", "/trackers.json");
+			project.trackers = all.trackers;
+		}
+		return project;
+	}
+
+	/** プロジェクトで使えるバージョン(共有されたものを含む) */
+	async fetchVersions(projectId: number | string): Promise<RedmineVersion[]> {
+		const res = await this.request<{ versions: RedmineVersion[] }>(
+			"GET",
+			`/projects/${projectId}/versions.json`
+		);
+		return res.versions;
 	}
 
 	/** 接続テスト等に使うプロジェクト一覧取得 */
