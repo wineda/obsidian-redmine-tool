@@ -44,6 +44,28 @@ export interface RedmineProject {
 	id: number;
 	name: string;
 	identifier: string;
+	/** include=trackers 付きで取得したときのみ入る */
+	trackers?: RedmineNamedRef[];
+}
+
+export interface RedmineVersion {
+	id: number;
+	name: string;
+	/** "open" | "locked" | "closed" */
+	status: string;
+}
+
+/** POST /issues.json の登録ペイロード */
+export interface RedmineIssueCreate {
+	project_id: number;
+	subject: string;
+	description?: string;
+	tracker_id?: number;
+	parent_issue_id?: number;
+	assigned_to_id?: number;
+	fixed_version_id?: number;
+	start_date?: string;
+	due_date?: string;
 }
 
 export interface RedmineProjectsResponse {

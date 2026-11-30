@@ -1350,3 +1350,200 @@ body.rg-resizing {
 .rg-error {
 	color: var(--text-error);
 }
+
+/* テンプレートからの起票モーダル */
+.rg-tpl-modal {
+	width: min(1040px, 94vw);
+	max-width: none;
+}
+
+.rg-tpl-empty {
+	color: var(--text-muted);
+	white-space: pre-wrap;
+}
+
+.rg-tpl-header {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	padding-bottom: 12px;
+	border-bottom: 1px solid var(--background-modifier-border);
+}
+
+.rg-tpl-header select {
+	flex: 1;
+	min-width: 0;
+}
+
+.rg-tpl-body {
+	display: grid;
+	grid-template-columns: minmax(220px, 300px) 1fr;
+	gap: 16px;
+	padding: 12px 0;
+	height: min(520px, 60vh);
+}
+
+.rg-tpl-form,
+.rg-tpl-preview {
+	overflow-y: auto;
+	min-height: 0;
+	padding-right: 4px;
+}
+
+.rg-tpl-section {
+	font-size: var(--font-ui-small);
+	font-weight: var(--font-semibold);
+	color: var(--text-muted);
+	margin-bottom: 8px;
+}
+
+.rg-tpl-note {
+	font-size: var(--font-ui-small);
+	color: var(--text-muted);
+}
+
+.rg-tpl-field {
+	display: block;
+	margin-bottom: 10px;
+}
+
+.rg-tpl-field-name {
+	font-size: var(--font-ui-small);
+	margin-bottom: 3px;
+}
+
+.rg-tpl-field-hint {
+	margin-left: 6px;
+	color: var(--text-faint);
+	font-size: var(--font-ui-smaller);
+}
+
+.rg-tpl-field input,
+.rg-tpl-field select {
+	width: 100%;
+}
+
+.rg-tpl-card {
+	border: 1px solid var(--background-modifier-border);
+	border-radius: 8px;
+	padding: 10px 12px;
+	margin-bottom: 8px;
+	background: var(--background-primary);
+}
+
+.rg-tpl-card.is-child {
+	margin-left: 20px;
+}
+
+.rg-tpl-card.is-done {
+	border-color: var(--color-green);
+}
+
+.rg-tpl-card-head {
+	display: flex;
+	align-items: baseline;
+	gap: 8px;
+}
+
+.rg-tpl-badge {
+	flex: none;
+	font-size: var(--font-ui-smaller);
+	padding: 0 6px;
+	border-radius: 4px;
+	background: var(--background-modifier-hover);
+	color: var(--text-muted);
+}
+
+.rg-tpl-subject {
+	flex: 1;
+	font-weight: var(--font-semibold);
+	overflow-wrap: anywhere;
+}
+
+.rg-tpl-done {
+	flex: none;
+	font-size: var(--font-ui-small);
+	color: var(--color-green);
+}
+
+.rg-tpl-card-meta {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 2px 14px;
+	margin-top: 4px;
+	font-size: var(--font-ui-small);
+}
+
+.rg-tpl-meta-label {
+	color: var(--text-faint);
+	margin-right: 4px;
+}
+
+.rg-tpl-desc {
+	margin-top: 8px;
+	padding-top: 8px;
+	border-top: 1px dashed var(--background-modifier-border);
+	font-size: var(--font-ui-small);
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}
+
+/* 置換された値 / 未入力の変数 */
+.rg-tpl-value {
+	background: var(--text-highlight-bg);
+	border-radius: 3px;
+	padding: 0 2px;
+}
+
+.rg-tpl-missing {
+	color: var(--text-error);
+	background: var(--background-modifier-error);
+	border-radius: 3px;
+	padding: 0 2px;
+}
+
+.rg-tpl-card-error,
+.rg-tpl-problem {
+	color: var(--text-error);
+	font-size: var(--font-ui-small);
+	white-space: pre-wrap;
+}
+
+.rg-tpl-card-error {
+	margin-top: 6px;
+}
+
+.rg-tpl-footer {
+	display: flex;
+	align-items: flex-end;
+	gap: 12px;
+	padding-top: 12px;
+	border-top: 1px solid var(--background-modifier-border);
+}
+
+.rg-tpl-status {
+	flex: 1;
+	min-width: 0;
+	font-size: var(--font-ui-small);
+}
+
+.rg-tpl-target {
+	color: var(--text-muted);
+}
+
+.rg-tpl-ok {
+	color: var(--color-green);
+}
+
+.rg-tpl-buttons {
+	display: flex;
+	flex: none;
+	gap: 8px;
+}
+
+@media (max-width: 700px) {
+	.rg-tpl-body {
+		grid-template-columns: 1fr;
+		height: auto;
+	}
+}

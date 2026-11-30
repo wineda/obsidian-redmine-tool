@@ -27,7 +27,7 @@ __export(main_exports, {
   default: () => RedmineGanttPlugin
 });
 module.exports = __toCommonJS(main_exports);
-var import_obsidian10 = require("obsidian");
+var import_obsidian11 = require("obsidian");
 
 // src/settings.ts
 var import_obsidian = require("obsidian");
@@ -42,7 +42,9 @@ var DEFAULT_SETTINGS = {
   planItems: [],
   assigneeColors: [],
   tableFontSize: 11,
-  openIssueInWebView: true
+  openIssueInWebView: true,
+  templateFolder: "Redmine/\u30C6\u30F3\u30D7\u30EC\u30FC\u30C8",
+  templateLastValues: {}
 };
 var RedmineGanttSettingTab = class extends import_obsidian.PluginSettingTab {
   constructor(app, plugin) {
@@ -94,6 +96,14 @@ var RedmineGanttSettingTab = class extends import_obsidian.PluginSettingTab {
         this.plugin.settings.openIssueInWebView = value;
         await this.plugin.saveSettings();
         this.plugin.refreshGanttViews();
+      })
+    );
+    new import_obsidian.Setting(containerEl).setName("\u30C1\u30B1\u30C3\u30C8\u30C6\u30F3\u30D7\u30EC\u30FC\u30C8\u306E\u30D5\u30A9\u30EB\u30C0").setDesc(
+      "\u3053\u306E\u30D5\u30A9\u30EB\u30C0\u5185\u306E\u30CE\u30FC\u30C8\u3092\u3001\u30B3\u30DE\u30F3\u30C9\u300C\u30C6\u30F3\u30D7\u30EC\u30FC\u30C8\u304B\u3089\u30C1\u30B1\u30C3\u30C8\u3092\u8D77\u7968\u300D\u306E\u30C6\u30F3\u30D7\u30EC\u30FC\u30C8\u3068\u3057\u3066\u4F7F\u3044\u307E\u3059\u3002\u30B3\u30DE\u30F3\u30C9\u300C\u30C1\u30B1\u30C3\u30C8\u30C6\u30F3\u30D7\u30EC\u30FC\u30C8\u306E\u30B5\u30F3\u30D7\u30EB\u3092\u4F5C\u6210\u300D\u3067\u66F8\u304D\u65B9\u306E\u898B\u672C\u3092\u4F5C\u308C\u307E\u3059\u3002"
+    ).addText(
+      (text) => text.setPlaceholder("Redmine/\u30C6\u30F3\u30D7\u30EC\u30FC\u30C8").setValue(this.plugin.settings.templateFolder).onChange(async (value) => {
+        this.plugin.settings.templateFolder = value.trim().replace(/^\/+|\/+$/g, "");
+        await this.plugin.saveSettings();
       })
     );
     new import_obsidian.Setting(containerEl).setName("\u8868\u793A\u30D5\u30A3\u30EB\u30BF").setHeading().setDesc(
@@ -207,7 +217,8 @@ var RedmineClient = class {
     if (body !== void 0) {
       headers["Content-Type"] = "application/json";
     }
-    if (method === "PUT") {
+    const isWrite = method !== "GET";
+    if (isWrite) {
       console.log(
         `[Redmine Gantt] ${method} ${url} \u30EA\u30AF\u30A8\u30B9\u30C8`,
         body !== void 0 ? JSON.stringify(body) : "(\u30DC\u30C7\u30A3\u306A\u3057)"
@@ -230,7 +241,7 @@ var RedmineClient = class {
 URL\u306E\u8AA4\u308A\u3001\u30CD\u30C3\u30C8\u30EF\u30FC\u30AF\u672A\u5230\u9054\u3001\u307E\u305F\u306F\u81EA\u5DF1\u7F72\u540D\u8A3C\u660E\u66F8\u304C\u539F\u56E0\u306E\u53EF\u80FD\u6027\u304C\u3042\u308A\u307E\u3059\u3002(${String(e)})`
       );
     }
-    if (method === "PUT") {
+    if (isWrite) {
       console.log(
         `[Redmine Gantt] ${method} ${url} \u30EC\u30B9\u30DD\u30F3\u30B9 HTTP ${response.status}`,
         response.text && response.text.length > 0 ? response.text.slice(0, 2e3) : "(\u30DC\u30C7\u30A3\u306A\u3057)"
@@ -242,7 +253,7 @@ URL\u306E\u8AA4\u308A\u3001\u30CD\u30C3\u30C8\u30EF\u30FC\u30AF\u672A\u5230\u905
     if (response.status === 403) {
       throw new RedmineApiError(
         403,
-        method === "PUT" ? "\u66F4\u65B0\u304C\u62D2\u5426\u3055\u308C\u307E\u3057\u305F\u3002API\u30AD\u30FC\u306E\u30E6\u30FC\u30B6\u30FC\u306B\u30C1\u30B1\u30C3\u30C8\u306E\u7DE8\u96C6\u6A29\u9650\u304C\u3042\u308B\u304B\u78BA\u8A8D\u3057\u3066\u304F\u3060\u3055\u3044\u3002" : "\u30A2\u30AF\u30BB\u30B9\u304C\u62D2\u5426\u3055\u308C\u307E\u3057\u305F\u3002REST API\u304C\u6709\u52B9\u304B(\u7BA1\u7406\u2192\u8A2D\u5B9A\u2192API)\u3001\u30D7\u30ED\u30B8\u30A7\u30AF\u30C8\u306E\u95B2\u89A7\u6A29\u9650\u304C\u3042\u308B\u304B\u78BA\u8A8D\u3057\u3066\u304F\u3060\u3055\u3044\u3002"
+        method === "POST" ? "\u767B\u9332\u304C\u62D2\u5426\u3055\u308C\u307E\u3057\u305F\u3002API\u30AD\u30FC\u306E\u30E6\u30FC\u30B6\u30FC\u306B\u30C1\u30B1\u30C3\u30C8\u306E\u8FFD\u52A0\u6A29\u9650\u304C\u3042\u308B\u304B\u78BA\u8A8D\u3057\u3066\u304F\u3060\u3055\u3044\u3002" : method === "PUT" ? "\u66F4\u65B0\u304C\u62D2\u5426\u3055\u308C\u307E\u3057\u305F\u3002API\u30AD\u30FC\u306E\u30E6\u30FC\u30B6\u30FC\u306B\u30C1\u30B1\u30C3\u30C8\u306E\u7DE8\u96C6\u6A29\u9650\u304C\u3042\u308B\u304B\u78BA\u8A8D\u3057\u3066\u304F\u3060\u3055\u3044\u3002" : "\u30A2\u30AF\u30BB\u30B9\u304C\u62D2\u5426\u3055\u308C\u307E\u3057\u305F\u3002REST API\u304C\u6709\u52B9\u304B(\u7BA1\u7406\u2192\u8A2D\u5B9A\u2192API)\u3001\u30D7\u30ED\u30B8\u30A7\u30AF\u30C8\u306E\u95B2\u89A7\u6A29\u9650\u304C\u3042\u308B\u304B\u78BA\u8A8D\u3057\u3066\u304F\u3060\u3055\u3044\u3002"
       );
     }
     if (response.status === 404) {
@@ -255,7 +266,7 @@ URL\u306E\u8AA4\u308A\u3001\u30CD\u30C3\u30C8\u30EF\u30FC\u30AF\u672A\u5230\u905
         details = ((_a = data.errors) != null ? _a : []).join("\n");
       } catch (e) {
       }
-      throw new RedmineApiError(422, `Redmine\u304C\u66F4\u65B0\u3092\u53D7\u3051\u4ED8\u3051\u307E\u305B\u3093\u3067\u3057\u305F:
+      throw new RedmineApiError(422, `Redmine\u304C${method === "POST" ? "\u767B\u9332" : "\u66F4\u65B0"}\u3092\u53D7\u3051\u4ED8\u3051\u307E\u305B\u3093\u3067\u3057\u305F:
 ${details || "\u5165\u529B\u5185\u5BB9\u3092\u78BA\u8A8D\u3057\u3066\u304F\u3060\u3055\u3044\u3002"}`);
     }
     if (response.status >= 400) {
@@ -483,6 +494,38 @@ ${details || "\u5165\u529B\u5185\u5BB9\u3092\u78BA\u8A8D\u3057\u3066\u304F\u3060
   /** チケットのフィールドを更新する(変更するフィールドのみ渡す) */
   async updateIssue(issueId, payload) {
     await this.request("PUT", `/issues/${issueId}.json`, void 0, { issue: payload });
+  }
+  /** チケットを新規登録し、作成されたチケットを返す */
+  async createIssue(payload) {
+    const res = await this.request("POST", "/issues.json", void 0, {
+      issue: payload
+    });
+    return res.issue;
+  }
+  /**
+   * プロジェクトを識別子または数値IDで取得する。そのプロジェクトで使えるトラッカーも含める。
+   * include=trackers に対応していないRedmineでは全トラッカーの一覧で代用する
+   */
+  async fetchProjectWithTrackers(idOrIdentifier) {
+    const res = await this.request(
+      "GET",
+      `/projects/${encodeURIComponent(idOrIdentifier)}.json`,
+      { include: "trackers" }
+    );
+    const project = res.project;
+    if (!project.trackers) {
+      const all = await this.request("GET", "/trackers.json");
+      project.trackers = all.trackers;
+    }
+    return project;
+  }
+  /** プロジェクトで使えるバージョン(共有されたものを含む) */
+  async fetchVersions(projectId) {
+    const res = await this.request(
+      "GET",
+      `/projects/${projectId}/versions.json`
+    );
+    return res.versions;
   }
   /** 接続テスト等に使うプロジェクト一覧取得 */
   async fetchProjects() {
@@ -3783,8 +3826,617 @@ var RedmineWebView = class extends import_obsidian9.ItemView {
   }
 };
 
+// src/template/TicketTemplateModal.ts
+var import_obsidian10 = require("obsidian");
+
+// src/template/template.ts
+var ISSUE_FIELDS = ["tracker", "assignee", "version", "start_date", "due_date"];
+var FIELD_LABELS = {
+  tracker: "\u30C8\u30E9\u30C3\u30AB\u30FC",
+  assignee: "\u62C5\u5F53\u8005",
+  version: "\u5BFE\u8C61\u30D0\u30FC\u30B8\u30E7\u30F3",
+  start_date: "\u958B\u59CB\u65E5",
+  due_date: "\u671F\u65E5"
+};
+var VAR_PATTERN = /\{\{\s*([^{}:?]+?)\s*(?::\s*([A-Za-z]+)\s*)?(\?)?\s*\}\}/g;
+var CHILD_HEADING = /^#\s*子チケット\s*[::]\s*(.*)$/;
+var VAR_TYPES = ["text", "date", "member", "version"];
+function splitFrontmatter(content) {
+  const text = content.replace(/\r\n/g, "\n");
+  const m = text.match(/^---\n([\s\S]*?)\n---[ \t]*(?:\n|$)/);
+  if (!m)
+    return { frontmatter: {}, body: text };
+  return { frontmatter: parseKeyValues(m[1].split("\n")), body: text.slice(m[0].length) };
+}
+function parseKeyValues(lines) {
+  const result = {};
+  for (const line of lines) {
+    const m = line.match(/^([A-Za-z_][\w-]*)\s*:\s*(.*)$/);
+    if (!m)
+      continue;
+    result[m[1].toLowerCase()] = unquote(m[2].trim());
+  }
+  return result;
+}
+function unquote(value) {
+  if (value.length >= 2 && value.startsWith('"') && value.endsWith('"')) {
+    try {
+      return String(JSON.parse(value));
+    } catch (e) {
+      return value.slice(1, -1);
+    }
+  }
+  if (value.length >= 2 && value.startsWith("'") && value.endsWith("'")) {
+    return value.slice(1, -1).replace(/''/g, "'");
+  }
+  return value;
+}
+function pickFields(source) {
+  const fields = {};
+  for (const key2 of ISSUE_FIELDS) {
+    if (key2 in source)
+      fields[key2] = source[key2];
+  }
+  return fields;
+}
+function parseTemplate(content) {
+  var _a, _b;
+  const { frontmatter, body } = splitFrontmatter(content);
+  const errors = [];
+  const baseFields = pickFields(frontmatter);
+  const sections = [{ subject: null, lines: [] }];
+  for (const line of body.split("\n")) {
+    const m = line.match(CHILD_HEADING);
+    if (m)
+      sections.push({ subject: m[1].trim(), lines: [] });
+    else
+      sections[sections.length - 1].lines.push(line);
+  }
+  const issues = sections.map((section, index) => {
+    var _a2;
+    if (section.subject === null) {
+      return {
+        subject: (_a2 = frontmatter.subject) != null ? _a2 : "",
+        description: section.lines.join("\n").trim(),
+        fields: { ...baseFields }
+      };
+    }
+    const overrideLines = [];
+    let i = 0;
+    while (i < section.lines.length && /^(tracker|assignee|version|start_date|due_date)\s*:/i.test(section.lines[i])) {
+      overrideLines.push(section.lines[i]);
+      i++;
+    }
+    if (!section.subject)
+      errors.push(`${index}\u4EF6\u76EE\u306E\u5B50\u30C1\u30B1\u30C3\u30C8\u306B\u984C\u540D\u304C\u3042\u308A\u307E\u305B\u3093(\u300C# \u5B50\u30C1\u30B1\u30C3\u30C8: \u984C\u540D\u300D\u3068\u66F8\u3044\u3066\u304F\u3060\u3055\u3044)`);
+    return {
+      subject: section.subject,
+      description: section.lines.slice(i).join("\n").trim(),
+      fields: { ...baseFields, ...pickFields(parseKeyValues(overrideLines)) }
+    };
+  });
+  if (!frontmatter.project)
+    errors.push("frontmatter \u306B project(\u30D7\u30ED\u30B8\u30A7\u30AF\u30C8\u8B58\u5225\u5B50)\u304C\u3042\u308A\u307E\u305B\u3093");
+  if (!frontmatter.subject)
+    errors.push("frontmatter \u306B subject(\u984C\u540D)\u304C\u3042\u308A\u307E\u305B\u3093");
+  const template = {
+    project: (_a = frontmatter.project) != null ? _a : "",
+    parent: (_b = frontmatter.parent) != null ? _b : "",
+    issues,
+    vars: [],
+    errors
+  };
+  template.vars = collectVars(template, errors);
+  return template;
+}
+function collectVars(template, errors) {
+  var _a, _b, _c;
+  const texts = [template.parent];
+  for (const issue of template.issues) {
+    texts.push(issue.subject);
+    for (const key2 of ISSUE_FIELDS)
+      texts.push((_a = issue.fields[key2]) != null ? _a : "");
+    texts.push(issue.description);
+  }
+  const vars = /* @__PURE__ */ new Map();
+  for (const text of texts) {
+    for (const m of text.matchAll(VAR_PATTERN)) {
+      const name = m[1];
+      let type = null;
+      if (m[2]) {
+        const t = m[2].toLowerCase();
+        if (VAR_TYPES.includes(t))
+          type = t;
+        else
+          errors.push(`\u5909\u6570\u300C${name}\u300D\u306E\u7A2E\u985E\u300C${m[2]}\u300D\u306F\u4F7F\u3048\u307E\u305B\u3093(text / date / member / version)`);
+      }
+      const entry = (_b = vars.get(name)) != null ? _b : { type: null, optional: false };
+      if (type && entry.type && entry.type !== type) {
+        errors.push(`\u5909\u6570\u300C${name}\u300D\u306B\u8907\u6570\u306E\u7A2E\u985E(${entry.type} / ${type})\u304C\u6307\u5B9A\u3055\u308C\u3066\u3044\u307E\u3059`);
+      }
+      entry.type = (_c = entry.type) != null ? _c : type;
+      entry.optional = entry.optional || m[3] === "?";
+      vars.set(name, entry);
+    }
+  }
+  return Array.from(vars, ([name, v]) => {
+    var _a2;
+    return { name, type: (_a2 = v.type) != null ? _a2 : "text", optional: v.optional };
+  });
+}
+function renderSegments(text, values) {
+  var _a, _b;
+  const segments = [];
+  let last = 0;
+  for (const m of text.matchAll(VAR_PATTERN)) {
+    const index = (_a = m.index) != null ? _a : 0;
+    if (index > last)
+      segments.push({ text: text.slice(last, index), kind: "plain" });
+    const value = ((_b = values[m[1]]) != null ? _b : "").trim();
+    if (value)
+      segments.push({ text: value, kind: "value" });
+    else if (m[3] !== "?")
+      segments.push({ text: `{{${m[1]}}}`, kind: "missing" });
+    last = index + m[0].length;
+  }
+  if (last < text.length)
+    segments.push({ text: text.slice(last), kind: "plain" });
+  return segments;
+}
+function renderText(text, values) {
+  return renderSegments(text, values).map((s) => s.text).join("").trim();
+}
+function missingVars(template, values) {
+  return template.vars.filter((v) => {
+    var _a;
+    return !v.optional && !((_a = values[v.name]) != null ? _a : "").trim();
+  }).map((v) => v.name);
+}
+var SAMPLE_TEMPLATE = `---
+project: my-project
+tracker: \u4F5C\u696D
+subject: "\u3010{{\u30EA\u30EA\u30FC\u30B9\u6708}}\u3011{{\u30D0\u30FC\u30B8\u30E7\u30F3:version}} \u30EA\u30EA\u30FC\u30B9\u4F5C\u696D"
+assignee: "{{\u62C5\u5F53\u8005:member}}"
+version: "{{\u30D0\u30FC\u30B8\u30E7\u30F3:version}}"
+due_date: "{{\u30EA\u30EA\u30FC\u30B9\u65E5:date}}"
+---
+{{\u30D0\u30FC\u30B8\u30E7\u30F3}} \u3092 {{\u30EA\u30EA\u30FC\u30B9\u65E5}} \u306B\u30EA\u30EA\u30FC\u30B9\u3059\u308B\u3002
+
+## \u5909\u66F4\u70B9
+{{\u5909\u66F4\u70B9}}
+
+## \u5099\u8003
+{{\u5099\u8003?}}
+
+# \u5B50\u30C1\u30B1\u30C3\u30C8: \u3010{{\u30EA\u30EA\u30FC\u30B9\u6708}}\u3011{{\u30D0\u30FC\u30B8\u30E7\u30F3}} \u30EA\u30EA\u30FC\u30B9\u524D\u78BA\u8A8D
+due_date: {{\u78BA\u8A8D\u671F\u65E5:date}}
+
+\u30EA\u30EA\u30FC\u30B9\u524D\u306E\u30C1\u30A7\u30C3\u30AF\u30EA\u30B9\u30C8\u3092\u5B9F\u65BD\u3059\u308B\u3002
+
+- [ ] \u30C6\u30B9\u30C8\u7D50\u679C\u306E\u78BA\u8A8D
+- [ ] \u30EA\u30EA\u30FC\u30B9\u30CE\u30FC\u30C8\u306E\u78BA\u8A8D
+
+# \u5B50\u30C1\u30B1\u30C3\u30C8: \u3010{{\u30EA\u30EA\u30FC\u30B9\u6708}}\u3011{{\u30D0\u30FC\u30B8\u30E7\u30F3}} \u672C\u756A\u30EA\u30EA\u30FC\u30B9
+
+{{\u30EA\u30EA\u30FC\u30B9\u65E5}} \u306B\u672C\u756A\u74B0\u5883\u3078\u30EA\u30EA\u30FC\u30B9\u3059\u308B\u3002
+`;
+
+// src/template/TicketTemplateModal.ts
+var DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+var VAR_TYPE_HINT = {
+  text: "",
+  date: "\u65E5\u4ED8",
+  member: "\u30E1\u30F3\u30D0\u30FC",
+  version: "\u30D0\u30FC\u30B8\u30E7\u30F3"
+};
+function listTemplateFiles(app, folder) {
+  const prefix = folder ? folder.replace(/\/+$/, "") + "/" : "";
+  return app.vault.getMarkdownFiles().filter((f) => f.path.startsWith(prefix)).sort((a, b) => a.path.localeCompare(b.path, "ja"));
+}
+var TicketTemplateModal = class extends import_obsidian10.Modal {
+  constructor(app, plugin, initialFile) {
+    super(app);
+    this.plugin = plugin;
+    this.files = [];
+    this.file = null;
+    this.template = null;
+    this.values = {};
+    this.meta = null;
+    this.metaError = "";
+    this.metaCache = /* @__PURE__ */ new Map();
+    /** 登録済みのチケット(テンプレート内の並び順)。途中で失敗したとき、再実行で二重登録しないために保持する */
+    this.created = [];
+    this.submitting = false;
+    this.submitError = "";
+    /** 読み込みの世代。テンプレートを素早く切り替えたとき、古い読み込み結果で上書きしないため */
+    this.loadSeq = 0;
+    this.client = new RedmineClient(plugin.settings);
+    this.file = initialFile != null ? initialFile : null;
+  }
+  onOpen() {
+    var _a;
+    this.modalEl.addClass("rg-tpl-modal");
+    this.titleEl.setText("\u30C6\u30F3\u30D7\u30EC\u30FC\u30C8\u304B\u3089\u30C1\u30B1\u30C3\u30C8\u3092\u8D77\u7968");
+    this.files = listTemplateFiles(this.app, this.plugin.settings.templateFolder);
+    if (this.file && !this.files.includes(this.file))
+      this.files.unshift(this.file);
+    if (!this.file)
+      this.file = (_a = this.files[0]) != null ? _a : null;
+    const { contentEl } = this;
+    contentEl.empty();
+    if (!this.file) {
+      contentEl.createDiv({
+        cls: "rg-tpl-empty",
+        text: `\u30C6\u30F3\u30D7\u30EC\u30FC\u30C8\u304C\u3042\u308A\u307E\u305B\u3093\u3002\u30D5\u30A9\u30EB\u30C0\u300C${this.plugin.settings.templateFolder}\u300D\u306B\u30CE\u30FC\u30C8\u3092\u4F5C\u6210\u3057\u3066\u304F\u3060\u3055\u3044\u3002
+\u30B3\u30DE\u30F3\u30C9\u300C\u30C1\u30B1\u30C3\u30C8\u30C6\u30F3\u30D7\u30EC\u30FC\u30C8\u306E\u30B5\u30F3\u30D7\u30EB\u3092\u4F5C\u6210\u300D\u3067\u66F8\u304D\u65B9\u306E\u898B\u672C\u3092\u4F5C\u308C\u307E\u3059\u3002`
+      });
+      return;
+    }
+    const header = contentEl.createDiv({ cls: "rg-tpl-header" });
+    header.createSpan({ text: "\u30C6\u30F3\u30D7\u30EC\u30FC\u30C8" });
+    const select = header.createEl("select", { cls: "dropdown" });
+    for (const file of this.files) {
+      select.createEl("option", { text: file.basename, value: file.path });
+    }
+    select.value = this.file.path;
+    select.addEventListener("change", () => {
+      var _a2;
+      this.file = (_a2 = this.files.find((f) => f.path === select.value)) != null ? _a2 : null;
+      void this.loadTemplate(true);
+    });
+    const reloadBtn = header.createEl("button", { text: "\u518D\u8AAD\u8FBC" });
+    reloadBtn.setAttr("title", "\u30CE\u30FC\u30C8\u3092\u7DE8\u96C6\u3057\u305F\u3042\u3068\u306B\u8AAD\u307F\u8FBC\u307F\u76F4\u3059(\u5165\u529B\u5024\u306F\u4FDD\u6301)");
+    reloadBtn.addEventListener("click", () => void this.loadTemplate(false));
+    const openBtn = header.createEl("button", { text: "\u30CE\u30FC\u30C8\u3092\u958B\u304F" });
+    openBtn.addEventListener("click", () => {
+      if (!this.file)
+        return;
+      void this.app.workspace.getLeaf(false).openFile(this.file);
+      this.close();
+    });
+    const body = contentEl.createDiv({ cls: "rg-tpl-body" });
+    this.formEl = body.createDiv({ cls: "rg-tpl-form" });
+    this.previewEl = body.createDiv({ cls: "rg-tpl-preview" });
+    this.footerEl = contentEl.createDiv({ cls: "rg-tpl-footer" });
+    void this.loadTemplate(true);
+  }
+  onClose() {
+    this.contentEl.empty();
+  }
+  /** ノートを読んでテンプレートを解析し、プロジェクトの選択肢を取得して描画する */
+  async loadTemplate(resetValues) {
+    var _a, _b;
+    const file = this.file;
+    if (!file)
+      return;
+    const seq = ++this.loadSeq;
+    this.template = null;
+    this.meta = null;
+    this.metaError = "";
+    this.submitError = "";
+    this.created = [];
+    this.formEl.empty();
+    this.previewEl.empty();
+    this.footerEl.empty();
+    this.formEl.createDiv({ cls: "rg-tpl-note", text: "\u8AAD\u307F\u8FBC\u307F\u4E2D\u2026" });
+    const template = parseTemplate(await this.app.vault.read(file));
+    if (seq !== this.loadSeq)
+      return;
+    this.template = template;
+    if (resetValues) {
+      this.values = { ...(_a = this.plugin.settings.templateLastValues[file.path]) != null ? _a : {} };
+    }
+    if (template.project) {
+      try {
+        this.meta = await this.fetchMeta(template.project);
+      } catch (e) {
+        this.metaError = e instanceof Error ? e.message : String(e);
+      }
+      if (seq !== this.loadSeq)
+        return;
+    }
+    for (const v of template.vars) {
+      const options = this.optionsFor(v);
+      if (options && !options.includes((_b = this.values[v.name]) != null ? _b : ""))
+        delete this.values[v.name];
+    }
+    this.renderForm();
+    this.update();
+  }
+  async fetchMeta(projectKey) {
+    const cached = this.metaCache.get(projectKey);
+    if (cached)
+      return cached;
+    const project = await this.client.fetchProjectWithTrackers(projectKey);
+    const [members, versions] = await Promise.all([
+      this.client.fetchProjectMembers(project.id).catch(() => []),
+      this.client.fetchVersions(project.id).catch(() => [])
+    ]);
+    const meta = { project, members, versions };
+    this.metaCache.set(projectKey, meta);
+    return meta;
+  }
+  /** 選択式の変数の候補。候補を取得できなかった場合は null(テキスト入力にする) */
+  optionsFor(v) {
+    if (!this.meta)
+      return null;
+    if (v.type === "member" && this.meta.members.length > 0) {
+      return this.meta.members.map((m) => m.name).sort((a, b) => a.localeCompare(b, "ja"));
+    }
+    if (v.type === "version" && this.meta.versions.length > 0) {
+      const open = this.meta.versions.filter((ver) => ver.status === "open");
+      return (open.length > 0 ? open : this.meta.versions).map((ver) => ver.name);
+    }
+    return null;
+  }
+  renderForm() {
+    var _a;
+    const template = this.template;
+    if (!template)
+      return;
+    const el = this.formEl;
+    el.empty();
+    el.createDiv({ cls: "rg-tpl-section", text: "\u66F8\u304D\u63DB\u3048\u308B\u9805\u76EE" });
+    if (template.vars.length === 0) {
+      el.createDiv({
+        cls: "rg-tpl-note",
+        text: "\u3053\u306E\u30C6\u30F3\u30D7\u30EC\u30FC\u30C8\u306B\u5909\u6570\u306F\u3042\u308A\u307E\u305B\u3093\u3002{{\u540D\u524D}} \u3068\u66F8\u3044\u305F\u7B87\u6240\u304C\u5165\u529B\u6B04\u306B\u306A\u308A\u307E\u3059\u3002"
+      });
+    }
+    for (const v of template.vars) {
+      const row = el.createEl("label", { cls: "rg-tpl-field" });
+      const name = row.createDiv({ cls: "rg-tpl-field-name", text: v.name });
+      const hint = [VAR_TYPE_HINT[v.type], v.optional ? "\u4EFB\u610F" : ""].filter(Boolean).join("\u30FB");
+      if (hint)
+        name.createSpan({ cls: "rg-tpl-field-hint", text: hint });
+      const options = this.optionsFor(v);
+      let input;
+      if (options) {
+        input = row.createEl("select", { cls: "dropdown" });
+        input.createEl("option", { text: "(\u9078\u629E\u3057\u3066\u304F\u3060\u3055\u3044)", value: "" });
+        for (const option of options)
+          input.createEl("option", { text: option, value: option });
+      } else {
+        input = row.createEl("input", { type: v.type === "date" ? "date" : "text" });
+      }
+      input.value = (_a = this.values[v.name]) != null ? _a : "";
+      const onChange = () => {
+        this.values[v.name] = input.value;
+        this.update();
+      };
+      input.addEventListener(options ? "change" : "input", onChange);
+    }
+  }
+  /** 入力値からプレビューとフッター(登録ボタンの可否)を作り直す。入力欄は触らない */
+  update() {
+    const template = this.template;
+    if (!template)
+      return;
+    const drafts = this.buildDrafts(template);
+    this.renderPreview(template, drafts);
+    this.renderFooter(template, drafts);
+  }
+  resolveByName(list, name) {
+    var _a;
+    return (_a = list.find((item) => item.name === name)) != null ? _a : list.find((item) => String(item.id) === name);
+  }
+  buildDrafts(template) {
+    const meta = this.meta;
+    const single = template.issues.length === 1;
+    return template.issues.map((issue, index) => {
+      var _a;
+      const label = single ? "" : index === 0 ? "\u89AA" : `\u5B50${index}`;
+      const errors = [];
+      const field = (key2) => {
+        var _a2;
+        return renderText((_a2 = issue.fields[key2]) != null ? _a2 : "", this.values);
+      };
+      const subject = renderText(issue.subject, this.values);
+      if (!subject)
+        errors.push("\u984C\u540D\u304C\u7A7A\u3067\u3059");
+      else if (subject.length > 255)
+        errors.push(`\u984C\u540D\u304C\u9577\u3059\u304E\u307E\u3059(${subject.length}\u6587\u5B57\u3002\u4E0A\u9650255\u6587\u5B57)`);
+      if (!meta)
+        return { label, payload: null, errors };
+      const payload = { project_id: meta.project.id, subject };
+      const description = renderText(issue.description, this.values);
+      if (description)
+        payload.description = description;
+      const tracker = field("tracker");
+      if (tracker) {
+        const hit = this.resolveByName((_a = meta.project.trackers) != null ? _a : [], tracker);
+        if (hit)
+          payload.tracker_id = hit.id;
+        else
+          errors.push(`\u30C8\u30E9\u30C3\u30AB\u30FC\u300C${tracker}\u300D\u304C\u30D7\u30ED\u30B8\u30A7\u30AF\u30C8\u306B\u3042\u308A\u307E\u305B\u3093`);
+      }
+      const assignee = field("assignee");
+      if (assignee) {
+        const hit = this.resolveByName(meta.members, assignee);
+        if (hit)
+          payload.assigned_to_id = hit.id;
+        else
+          errors.push(`\u62C5\u5F53\u8005\u300C${assignee}\u300D\u304C\u30D7\u30ED\u30B8\u30A7\u30AF\u30C8\u306E\u30E1\u30F3\u30D0\u30FC\u306B\u898B\u3064\u304B\u308A\u307E\u305B\u3093`);
+      }
+      const version = field("version");
+      if (version) {
+        const hit = this.resolveByName(meta.versions, version);
+        if (hit)
+          payload.fixed_version_id = hit.id;
+        else
+          errors.push(`\u5BFE\u8C61\u30D0\u30FC\u30B8\u30E7\u30F3\u300C${version}\u300D\u304C\u30D7\u30ED\u30B8\u30A7\u30AF\u30C8\u306B\u3042\u308A\u307E\u305B\u3093`);
+      }
+      for (const key2 of ["start_date", "due_date"]) {
+        const value = field(key2);
+        if (!value)
+          continue;
+        if (DATE_PATTERN.test(value))
+          payload[key2] = value;
+        else
+          errors.push(`${FIELD_LABELS[key2]}\u300C${value}\u300D\u306F YYYY-MM-DD \u5F62\u5F0F\u3067\u306F\u3042\u308A\u307E\u305B\u3093`);
+      }
+      if (payload.start_date && payload.due_date && payload.start_date > payload.due_date) {
+        errors.push("\u671F\u65E5\u304C\u958B\u59CB\u65E5\u3088\u308A\u524D\u3067\u3059");
+      }
+      if (index === 0) {
+        const parent = renderText(template.parent, this.values).replace(/^#/, "");
+        if (parent) {
+          if (/^\d+$/.test(parent))
+            payload.parent_issue_id = Number(parent);
+          else
+            errors.push(`\u89AA\u30C1\u30B1\u30C3\u30C8\u300C${parent}\u300D\u306F\u30C1\u30B1\u30C3\u30C8\u756A\u53F7\u3067\u306F\u3042\u308A\u307E\u305B\u3093`);
+        }
+      }
+      return { label, payload, errors };
+    });
+  }
+  appendSegments(el, segments) {
+    for (const segment of segments) {
+      if (segment.kind === "plain")
+        el.appendText(segment.text);
+      else
+        el.createSpan({ cls: `rg-tpl-${segment.kind}`, text: segment.text });
+    }
+  }
+  renderPreview(template, drafts) {
+    const el = this.previewEl;
+    const scrollTop = el.scrollTop;
+    el.empty();
+    el.createDiv({ cls: "rg-tpl-section", text: `\u30D7\u30EC\u30D3\u30E5\u30FC(\u767B\u9332\u3055\u308C\u308B\u5185\u5BB9\u30FB${template.issues.length}\u4EF6)` });
+    template.issues.forEach((issue, index) => {
+      const draft = drafts[index];
+      const done = this.created[index];
+      const card = el.createDiv({ cls: "rg-tpl-card" });
+      if (index > 0)
+        card.addClass("is-child");
+      if (done)
+        card.addClass("is-done");
+      const head = card.createDiv({ cls: "rg-tpl-card-head" });
+      if (draft.label)
+        head.createSpan({ cls: "rg-tpl-badge", text: draft.label });
+      const subject = head.createSpan({ cls: "rg-tpl-subject" });
+      this.appendSegments(subject, renderSegments(issue.subject, this.values));
+      if (done) {
+        const link = head.createEl("a", {
+          cls: "rg-tpl-done",
+          text: `#${done.id} \u767B\u9332\u6E08\u307F`,
+          href: this.client.issueUrl(done.id)
+        });
+        link.setAttr("target", "_blank");
+      }
+      const metaRow = card.createDiv({ cls: "rg-tpl-card-meta" });
+      for (const key2 of ISSUE_FIELDS) {
+        const raw = issue.fields[key2];
+        if (!raw)
+          continue;
+        const item = metaRow.createSpan({ cls: "rg-tpl-meta-item" });
+        item.createSpan({ cls: "rg-tpl-meta-label", text: FIELD_LABELS[key2] });
+        this.appendSegments(item, renderSegments(raw, this.values));
+      }
+      if (index === 0 && template.parent) {
+        const item = metaRow.createSpan({ cls: "rg-tpl-meta-item" });
+        item.createSpan({ cls: "rg-tpl-meta-label", text: "\u89AA\u30C1\u30B1\u30C3\u30C8" });
+        this.appendSegments(item, renderSegments(template.parent, this.values));
+      }
+      if (issue.description) {
+        const desc = card.createDiv({ cls: "rg-tpl-desc" });
+        this.appendSegments(desc, renderSegments(issue.description, this.values));
+      }
+      for (const error of draft.errors) {
+        card.createDiv({ cls: "rg-tpl-card-error", text: error });
+      }
+    });
+    el.scrollTop = scrollTop;
+  }
+  renderFooter(template, drafts) {
+    const el = this.footerEl;
+    el.empty();
+    const allDone = template.issues.every((_, index) => this.created[index]);
+    const doneCount = this.created.filter(Boolean).length;
+    const problems = [...template.errors];
+    if (this.metaError)
+      problems.push(`\u30D7\u30ED\u30B8\u30A7\u30AF\u30C8\u300C${template.project}\u300D\u3092\u53D6\u5F97\u3067\u304D\u307E\u305B\u3093: ${this.metaError}`);
+    const missing = missingVars(template, this.values);
+    if (missing.length > 0)
+      problems.push(`\u672A\u5165\u529B: ${missing.join("\u3001")}`);
+    const errorCount = drafts.reduce((sum, draft) => sum + draft.errors.length, 0);
+    if (errorCount > 0 && missing.length === 0)
+      problems.push("\u30D7\u30EC\u30D3\u30E5\u30FC\u306B\u8D64\u5B57\u3067\u793A\u3057\u305F\u9805\u76EE\u3092\u4FEE\u6B63\u3057\u3066\u304F\u3060\u3055\u3044");
+    const status = el.createDiv({ cls: "rg-tpl-status" });
+    if (this.meta) {
+      status.createDiv({
+        cls: "rg-tpl-target",
+        text: `\u767B\u9332\u5148: ${this.meta.project.name}` + (template.issues.length > 1 ? `(\u89AA1\u4EF6+\u5B50${template.issues.length - 1}\u4EF6)` : "")
+      });
+    }
+    if (allDone) {
+      status.createDiv({ cls: "rg-tpl-ok", text: `${doneCount}\u4EF6\u306E\u30C1\u30B1\u30C3\u30C8\u3092\u767B\u9332\u3057\u307E\u3057\u305F\u3002` });
+    } else {
+      for (const problem of problems)
+        status.createDiv({ cls: "rg-tpl-problem", text: problem });
+    }
+    if (this.submitError) {
+      status.createDiv({
+        cls: "rg-tpl-problem",
+        text: `\u767B\u9332\u306B\u5931\u6557\u3057\u307E\u3057\u305F(${doneCount}\u4EF6\u306F\u767B\u9332\u6E08\u307F):
+${this.submitError}` + (doneCount > 0 ? "\n\u5185\u5BB9\u3092\u76F4\u3057\u3066\u300C\u6B8B\u308A\u3092\u767B\u9332\u300D\u3092\u62BC\u3059\u3068\u3001\u672A\u767B\u9332\u306E\u5206\u3060\u3051\u3092\u767B\u9332\u3057\u307E\u3059\u3002" : "")
+      });
+    }
+    const buttons = el.createDiv({ cls: "rg-tpl-buttons" });
+    const closeBtn = buttons.createEl("button", { text: allDone ? "\u9589\u3058\u308B" : "\u30AD\u30E3\u30F3\u30BB\u30EB" });
+    closeBtn.addEventListener("click", () => this.close());
+    if (allDone) {
+      const first = this.created[0];
+      if (first) {
+        const openBtn = buttons.createEl("button", { cls: "mod-cta", text: `#${first.id} \u3092Redmine\u3067\u958B\u304F` });
+        openBtn.addEventListener("click", () => window.open(this.client.issueUrl(first.id)));
+      }
+      return;
+    }
+    const submitBtn = buttons.createEl("button", {
+      cls: "mod-cta",
+      text: this.submitting ? "\u767B\u9332\u4E2D\u2026" : doneCount > 0 ? "\u6B8B\u308A\u3092\u767B\u9332" : "\u767B\u9332\u3059\u308B"
+    });
+    submitBtn.disabled = this.submitting || !this.meta || problems.length > 0;
+    submitBtn.addEventListener("click", () => void this.submit());
+  }
+  /** 先頭チケット → 子チケットの順に登録する。失敗したらそこで止め、登録済みの分は保持する */
+  async submit() {
+    const template = this.template;
+    const file = this.file;
+    if (!template || !file || this.submitting)
+      return;
+    const drafts = this.buildDrafts(template);
+    if (drafts.some((draft) => !draft.payload || draft.errors.length > 0))
+      return;
+    this.submitting = true;
+    this.submitError = "";
+    this.update();
+    try {
+      for (let index = 0; index < drafts.length; index++) {
+        if (this.created[index])
+          continue;
+        const payload = { ...drafts[index].payload };
+        if (index > 0)
+          payload.parent_issue_id = this.created[0].id;
+        this.created[index] = await this.client.createIssue(payload);
+        this.update();
+      }
+      new import_obsidian10.Notice(`Redmine: ${drafts.length}\u4EF6\u306E\u30C1\u30B1\u30C3\u30C8\u3092\u767B\u9332\u3057\u307E\u3057\u305F`);
+      this.plugin.settings.templateLastValues[file.path] = { ...this.values };
+      await this.plugin.saveSettings();
+    } catch (e) {
+      this.submitError = e instanceof Error ? e.message : String(e);
+      console.error("[Redmine Gantt] \u30C6\u30F3\u30D7\u30EC\u30FC\u30C8\u304B\u3089\u306E\u8D77\u7968\u306B\u5931\u6557", e);
+    } finally {
+      this.submitting = false;
+      this.update();
+    }
+  }
+};
+
 // src/main.ts
-var RedmineGanttPlugin = class extends import_obsidian10.Plugin {
+var RedmineGanttPlugin = class extends import_obsidian11.Plugin {
   async onload() {
     await this.loadSettings();
     this.registerView(VIEW_TYPE_REDMINE_GANTT, (leaf) => new GanttView(leaf, this));
@@ -3818,6 +4470,31 @@ var RedmineGanttPlugin = class extends import_obsidian10.Plugin {
       name: "\u30AC\u30F3\u30C8\u30C1\u30E3\u30FC\u30C8\u3092\u958B\u304F",
       callback: () => void this.activateView()
     });
+    this.addRibbonIcon("copy-plus", "\u30C6\u30F3\u30D7\u30EC\u30FC\u30C8\u304B\u3089Redmine\u30C1\u30B1\u30C3\u30C8\u3092\u8D77\u7968", () => {
+      new TicketTemplateModal(this.app, this).open();
+    });
+    this.addCommand({
+      id: "create-issue-from-template",
+      name: "\u30C6\u30F3\u30D7\u30EC\u30FC\u30C8\u304B\u3089\u30C1\u30B1\u30C3\u30C8\u3092\u8D77\u7968",
+      callback: () => new TicketTemplateModal(this.app, this).open()
+    });
+    this.addCommand({
+      id: "create-issue-from-current-note",
+      name: "\u73FE\u5728\u306E\u30CE\u30FC\u30C8\u3092\u30C6\u30F3\u30D7\u30EC\u30FC\u30C8\u306B\u3057\u3066\u30C1\u30B1\u30C3\u30C8\u3092\u8D77\u7968",
+      checkCallback: (checking) => {
+        const file = this.app.workspace.getActiveFile();
+        if (!file || file.extension !== "md")
+          return false;
+        if (!checking)
+          new TicketTemplateModal(this.app, this, file).open();
+        return true;
+      }
+    });
+    this.addCommand({
+      id: "create-sample-template",
+      name: "\u30C1\u30B1\u30C3\u30C8\u30C6\u30F3\u30D7\u30EC\u30FC\u30C8\u306E\u30B5\u30F3\u30D7\u30EB\u3092\u4F5C\u6210",
+      callback: () => void this.createSampleTemplate()
+    });
     this.addSettingTab(new RedmineGanttSettingTab(this.app, this));
   }
   async activateView() {
@@ -3831,6 +4508,23 @@ var RedmineGanttPlugin = class extends import_obsidian10.Plugin {
       await leaf.setViewState({ type: VIEW_TYPE_REDMINE_GANTT, active: true });
     }
     await workspace.revealLeaf(leaf);
+  }
+  /** テンプレートフォルダに書き方の見本ノートを作って開く(既にあればそれを開く) */
+  async createSampleTemplate() {
+    const folder = (0, import_obsidian11.normalizePath)(this.settings.templateFolder || "/");
+    const { vault } = this.app;
+    if (folder !== "/" && !vault.getAbstractFileByPath(folder)) {
+      await vault.createFolder(folder);
+    }
+    const path = (0, import_obsidian11.normalizePath)(`${folder}/\u6708\u6B21\u30EA\u30EA\u30FC\u30B9(\u30B5\u30F3\u30D7\u30EB).md`);
+    let file = vault.getAbstractFileByPath(path);
+    if (!file) {
+      file = await vault.create(path, SAMPLE_TEMPLATE);
+      new import_obsidian11.Notice(`\u30B5\u30F3\u30D7\u30EB\u3092\u4F5C\u6210\u3057\u307E\u3057\u305F: ${path}`);
+    }
+    if (file instanceof import_obsidian11.TFile) {
+      await this.app.workspace.getLeaf(false).openFile(file);
+    }
   }
   /** Redmineの画面を右分割ペインのRedmineビューで開く(既に開いていればURLを差し替え) */
   async openRedmineWeb(url) {

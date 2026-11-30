@@ -88,6 +88,10 @@ export interface RedmineGanttSettings {
 	tableFontSize: number;
 	/** 右クリックメニューからObsidian内のRedmineビューで開けるようにする */
 	openIssueInWebView: boolean;
+	/** チケットテンプレート(ノート)を置くVault内のフォルダ */
+	templateFolder: string;
+	/** テンプレートごとの前回入力値(ノートのパス → 変数名 → 値)。次回の初期値に使う */
+	templateLastValues: Record<string, Record<string, string>>;
 }
 
 export const DEFAULT_SETTINGS: RedmineGanttSettings = {
@@ -102,6 +106,8 @@ export const DEFAULT_SETTINGS: RedmineGanttSettings = {
 	assigneeColors: [],
 	tableFontSize: 11,
 	openIssueInWebView: true,
+	templateFolder: "Redmine/テンプレート",
+	templateLastValues: {},
 };
 
 export class RedmineGanttSettingTab extends PluginSettingTab {
@@ -201,6 +207,22 @@ export class RedmineGanttSettingTab extends PluginSettingTab {
 						this.plugin.settings.openIssueInWebView = value;
 						await this.plugin.saveSettings();
 						this.plugin.refreshGanttViews();
+					})
+			);
+
+		new Setting(containerEl)
+			.setName("チケットテンプレートのフォルダ")
+			.setDesc(
+				"このフォルダ内のノートを、コマンド「テンプレートからチケットを起票」のテンプレートとして使います。" +
+					"コマンド「チケットテンプレートのサンプルを作成」で書き方の見本を作れます。"
+			)
+			.addText((text) =>
+				text
+					.setPlaceholder("Redmine/テンプレート")
+					.setValue(this.plugin.settings.templateFolder)
+					.onChange(async (value) => {
+						this.plugin.settings.templateFolder = value.trim().replace(/^\/+|\/+$/g, "");
+						await this.plugin.saveSettings();
 					})
 			);
 
