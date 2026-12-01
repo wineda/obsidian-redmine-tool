@@ -1,6 +1,6 @@
 {
 	"name": "obsidian-redmine-gantt",
-	"version": "0.5.0",
+	"version": "0.6.0",
 	"description": "Display Redmine tickets as a Gantt chart in Obsidian (read-only).",
 	"main": "main.js",
 	"scripts": {

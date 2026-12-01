@@ -44,6 +44,7 @@ var DEFAULT_SETTINGS = {
   tableFontSize: 11,
   openIssueInWebView: true,
   templateFolder: "Redmine/\u30C6\u30F3\u30D7\u30EC\u30FC\u30C8",
+  templateArchiveFolder: "Redmine/Archive",
   templateLastValues: {}
 };
 var RedmineGanttSettingTab = class extends import_obsidian.PluginSettingTab {
@@ -103,6 +104,14 @@ var RedmineGanttSettingTab = class extends import_obsidian.PluginSettingTab {
     ).addText(
       (text) => text.setPlaceholder("Redmine/\u30C6\u30F3\u30D7\u30EC\u30FC\u30C8").setValue(this.plugin.settings.templateFolder).onChange(async (value) => {
         this.plugin.settings.templateFolder = value.trim().replace(/^\/+|\/+$/g, "");
+        await this.plugin.saveSettings();
+      })
+    );
+    new import_obsidian.Setting(containerEl).setName("\u8D77\u7968\u7D50\u679C\u306E\u8A18\u9332\u30D5\u30A9\u30EB\u30C0").setDesc(
+      "\u30C6\u30F3\u30D7\u30EC\u30FC\u30C8\u304B\u3089\u8D77\u7968\u3059\u308B\u305F\u3073\u306B\u3001\u6210\u529F\u30FB\u5931\u6557\u306E\u7D50\u679C(\u5165\u529B\u5024\u30FB\u767B\u9332\u5185\u5BB9\u30FB\u30A8\u30E9\u30FC)\u3092\u3053\u306E\u30D5\u30A9\u30EB\u30C0\u306B\u30CE\u30FC\u30C8\u3068\u3057\u3066\u6B8B\u3057\u307E\u3059\u3002\u7A7A\u6B04\u306B\u3059\u308B\u3068\u8A18\u9332\u3057\u307E\u305B\u3093\u3002\u30C6\u30F3\u30D7\u30EC\u30FC\u30C8\u306E\u30D5\u30A9\u30EB\u30C0\u306E\u5916\u3092\u6307\u5B9A\u3057\u3066\u304F\u3060\u3055\u3044\u3002"
+    ).addText(
+      (text) => text.setPlaceholder("Redmine/Archive").setValue(this.plugin.settings.templateArchiveFolder).onChange(async (value) => {
+        this.plugin.settings.templateArchiveFolder = value.trim().replace(/^\/+|\/+$/g, "");
         await this.plugin.saveSettings();
       })
     );
@@ -4069,6 +4078,93 @@ due_date: {{\u78BA\u8A8D\u671F\u65E5:date}}
 {{\u30EA\u30EA\u30FC\u30B9\u65E5}} \u306B\u672C\u756A\u74B0\u5883\u3078\u30EA\u30EA\u30FC\u30B9\u3059\u308B\u3002
 `;
 
+// src/template/archive.ts
+function archiveResult(input) {
+  const done = input.issues.filter((issue) => issue.id !== null).length;
+  if (!input.error && done === input.issues.length)
+    return "\u6210\u529F";
+  return done > 0 ? "\u4E00\u90E8\u5931\u6557" : "\u5931\u6557";
+}
+function pad(n) {
+  return String(n).padStart(2, "0");
+}
+function formatDateTime(d) {
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+}
+function archiveFileName(input) {
+  var _a, _b;
+  const d = input.at;
+  const stamp = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}_${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}`;
+  const subject = renderText((_b = (_a = input.template.issues[0]) == null ? void 0 : _a.subject) != null ? _b : "", input.values).replace(/[\\/:*?"<>|#^[\]\n\r]/g, "_").slice(0, 80).trim();
+  return `${stamp}_${archiveResult(input)}${subject ? `_${subject}` : ""}`;
+}
+function fence(text) {
+  const longest = Math.max(3, ...Array.from(text.matchAll(/~{3,}/g), (m) => m[0].length + 1));
+  const f = "~".repeat(longest);
+  return `${f}
+${text}
+${f}`;
+}
+function yamlString(value) {
+  return JSON.stringify(value);
+}
+function buildArchiveNote(input) {
+  var _a, _b, _c;
+  const { template, values } = input;
+  const result = archiveResult(input);
+  const ids = input.issues.filter((issue) => issue.id !== null).map((issue) => issue.id);
+  const templateLink = `[[${input.templatePath.replace(/\.md$/, "")}]]`;
+  const lines = [
+    "---",
+    `result: ${result}`,
+    `registered_at: ${yamlString(formatDateTime(input.at))}`,
+    `template: ${yamlString(templateLink)}`,
+    `project: ${yamlString(input.projectName)}`,
+    `issues: [${ids.join(", ")}]`,
+    "---",
+    `# ${renderText((_b = (_a = template.issues[0]) == null ? void 0 : _a.subject) != null ? _b : "", values) || "(\u984C\u540D\u306A\u3057)"}`,
+    "",
+    `- \u7D50\u679C: ${result}`,
+    `- \u65E5\u6642: ${formatDateTime(input.at)}`,
+    `- \u30C6\u30F3\u30D7\u30EC\u30FC\u30C8: ${templateLink}`,
+    `- \u767B\u9332\u5148: ${input.projectName}`
+  ];
+  if (input.error) {
+    lines.push("", "## \u30A8\u30E9\u30FC", "", fence(input.error));
+  }
+  if (template.vars.length > 0) {
+    lines.push("", "## \u5165\u529B\u5024", "");
+    for (const v of template.vars) {
+      const value = ((_c = values[v.name]) != null ? _c : "").trim();
+      if (value.includes("\n"))
+        lines.push(`- ${v.name}:`, "", fence(value), "");
+      else
+        lines.push(`- ${v.name}: ${value || "(\u672A\u5165\u529B)"}`);
+    }
+  }
+  template.issues.forEach((issue, index) => {
+    var _a2;
+    const created = input.issues[index];
+    const label = template.issues.length === 1 ? "\u30C1\u30B1\u30C3\u30C8" : index === 0 ? "\u89AA\u30C1\u30B1\u30C3\u30C8" : `\u5B50\u30C1\u30B1\u30C3\u30C8${index}`;
+    const status = (created == null ? void 0 : created.id) != null ? `#${created.id} \u767B\u9332\u6E08\u307F${created.url ? ` (${created.url})` : ""}` : "\u672A\u767B\u9332";
+    lines.push("", `## ${label}: ${renderText(issue.subject, values)}`, "", `- \u72B6\u614B: ${status}`);
+    for (const key2 of ISSUE_FIELDS) {
+      const value = renderText((_a2 = issue.fields[key2]) != null ? _a2 : "", values);
+      if (value)
+        lines.push(`- ${FIELD_LABELS[key2]}: ${value}`);
+    }
+    for (const [name, raw] of Object.entries(issue.customFields)) {
+      const value = renderText(raw, values);
+      if (value)
+        lines.push(`- ${name}: ${value}`);
+    }
+    const description = renderText(issue.description, values);
+    if (description)
+      lines.push("", "\u8AAC\u660E:", "", fence(description));
+  });
+  return lines.join("\n") + "\n";
+}
+
 // src/template/TicketTemplateModal.ts
 var DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 var VAR_TYPE_HINT = {
@@ -4492,6 +4588,7 @@ ${this.submitError}` + (doneCount > 0 ? "\n\u5185\u5BB9\u3092\u76F4\u3057\u3066\
     this.submitting = true;
     this.submitError = "";
     this.update();
+    const attempted = drafts.map((_, index) => !this.created[index]);
     try {
       for (let index = 0; index < drafts.length; index++) {
         if (this.created[index])
@@ -4511,6 +4608,43 @@ ${this.submitError}` + (doneCount > 0 ? "\n\u5185\u5BB9\u3092\u76F4\u3057\u3066\
     } finally {
       this.submitting = false;
       this.update();
+    }
+    if (attempted.some(Boolean))
+      await this.writeArchive(template, file);
+  }
+  /** 起票結果を記録フォルダにノートとして残す。記録の失敗は起票の結果に影響させない */
+  async writeArchive(template, file) {
+    var _a, _b;
+    const folder = this.plugin.settings.templateArchiveFolder;
+    if (!folder)
+      return;
+    const input = {
+      template,
+      templatePath: file.path,
+      projectName: (_b = (_a = this.meta) == null ? void 0 : _a.project.name) != null ? _b : template.project,
+      values: { ...this.values },
+      issues: template.issues.map((_, index) => {
+        const issue = this.created[index];
+        return issue ? { id: issue.id, url: this.client.issueUrl(issue.id) } : { id: null, url: null };
+      }),
+      error: this.submitError,
+      at: /* @__PURE__ */ new Date()
+    };
+    try {
+      const { vault } = this.app;
+      const dir = (0, import_obsidian10.normalizePath)(folder);
+      if (!vault.getAbstractFileByPath(dir))
+        await vault.createFolder(dir);
+      const base = (0, import_obsidian10.normalizePath)(`${dir}/${archiveFileName(input)}`);
+      let path = `${base}.md`;
+      for (let n = 2; vault.getAbstractFileByPath(path); n++)
+        path = `${base} (${n}).md`;
+      await vault.create(path, buildArchiveNote(input));
+      if (archiveResult(input) !== "\u6210\u529F")
+        new import_obsidian10.Notice(`Redmine: \u5931\u6557\u306E\u8A18\u9332\u3092\u6B8B\u3057\u307E\u3057\u305F: ${path}`);
+    } catch (e) {
+      console.error("[Redmine Gantt] \u8D77\u7968\u7D50\u679C\u306E\u8A18\u9332\u306B\u5931\u6557", e);
+      new import_obsidian10.Notice("Redmine: \u8D77\u7968\u7D50\u679C\u306E\u8A18\u9332\u30CE\u30FC\u30C8\u3092\u4F5C\u6210\u3067\u304D\u307E\u305B\u3093\u3067\u3057\u305F");
     }
   }
 };

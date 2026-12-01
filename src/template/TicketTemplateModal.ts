@@ -1,4 +1,5 @@
-import { App, Modal, Notice, TFile } from "obsidian";
+import { App, Modal, Notice, TFile, normalizePath } from "obsidian";
+import { archiveFileName, archiveResult, buildArchiveNote, type ArchiveInput } from "./archive";
 import type RedmineGanttPlugin from "../main";
 import { RedmineClient } from "../redmine/client";
 import type {
@@ -459,6 +460,8 @@ export class TicketTemplateModal extends Modal {
 		this.submitting = true;
 		this.submitError = "";
 		this.update();
+		// この操作で登録を試みたチケット(「残りを登録」では登録済みの分を除く)。記録ノートに残す
+		const attempted = drafts.map((_, index) => !this.created[index]);
 		try {
 			for (let index = 0; index < drafts.length; index++) {
 				if (this.created[index]) continue;
@@ -476,6 +479,38 @@ export class TicketTemplateModal extends Modal {
 		} finally {
 			this.submitting = false;
 			this.update();
+		}
+		if (attempted.some(Boolean)) await this.writeArchive(template, file);
+	}
+
+	/** 起票結果を記録フォルダにノートとして残す。記録の失敗は起票の結果に影響させない */
+	private async writeArchive(template: TicketTemplate, file: TFile): Promise<void> {
+		const folder = this.plugin.settings.templateArchiveFolder;
+		if (!folder) return;
+		const input: ArchiveInput = {
+			template,
+			templatePath: file.path,
+			projectName: this.meta?.project.name ?? template.project,
+			values: { ...this.values },
+			issues: template.issues.map((_, index) => {
+				const issue = this.created[index];
+				return issue ? { id: issue.id, url: this.client.issueUrl(issue.id) } : { id: null, url: null };
+			}),
+			error: this.submitError,
+			at: new Date(),
+		};
+		try {
+			const { vault } = this.app;
+			const dir = normalizePath(folder);
+			if (!vault.getAbstractFileByPath(dir)) await vault.createFolder(dir);
+			const base = normalizePath(`${dir}/${archiveFileName(input)}`);
+			let path = `${base}.md`;
+			for (let n = 2; vault.getAbstractFileByPath(path); n++) path = `${base} (${n}).md`;
+			await vault.create(path, buildArchiveNote(input));
+			if (archiveResult(input) !== "成功") new Notice(`Redmine: 失敗の記録を残しました: ${path}`);
+		} catch (e) {
+			console.error("[Redmine Gantt] 起票結果の記録に失敗", e);
+			new Notice("Redmine: 起票結果の記録ノートを作成できませんでした");
 		}
 	}
 }
