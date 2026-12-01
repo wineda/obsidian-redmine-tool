@@ -504,6 +504,12 @@ ${details || "\u5165\u529B\u5185\u5BB9\u3092\u78BA\u8A8D\u3057\u3066\u304F\u3060
   async updateIssue(issueId, payload) {
     await this.request("PUT", `/issues/${issueId}.json`, void 0, { issue: payload });
   }
+  /** チケットの関連を追加する(relation_type: relates など) */
+  async createRelation(issueId, issueToId, relationType = "relates") {
+    await this.request("POST", `/issues/${issueId}/relations.json`, void 0, {
+      relation: { issue_to_id: issueToId, relation_type: relationType }
+    });
+  }
   /** チケットを新規登録し、作成されたチケットを返す */
   async createIssue(payload) {
     const res = await this.request("POST", "/issues.json", void 0, {
@@ -1598,7 +1604,7 @@ function pickFields(source) {
   return fields;
 }
 function parseTemplate(content) {
-  var _a, _b;
+  var _a, _b, _c;
   const { frontmatter, body } = splitFrontmatter(content);
   const errors = [];
   const baseFields = pickFields(frontmatter);
@@ -1644,6 +1650,7 @@ function parseTemplate(content) {
   const template = {
     project: (_a = frontmatter.project) != null ? _a : "",
     parent: (_b = frontmatter.parent) != null ? _b : "",
+    relates: (_c = frontmatter.relates) != null ? _c : "",
     issues,
     vars: [],
     errors
@@ -1653,7 +1660,7 @@ function parseTemplate(content) {
 }
 function collectVars(template, errors) {
   var _a, _b, _c;
-  const texts = [template.parent];
+  const texts = [template.parent, template.relates];
   for (const issue of template.issues) {
     texts.push(issue.subject);
     for (const key2 of ISSUE_FIELDS)
@@ -2065,7 +2072,7 @@ var TicketTemplatePanel = class {
       else if (subject.length > 255)
         errors.push(`\u984C\u540D\u304C\u9577\u3059\u304E\u307E\u3059(${subject.length}\u6587\u5B57\u3002\u4E0A\u9650255\u6587\u5B57)`);
       if (!meta)
-        return { label, payload: null, errors };
+        return { label, payload: null, relates: [], errors };
       const payload = { project_id: meta.project.id, subject };
       const description = renderText(issue.description, this.values);
       if (description)
@@ -2159,7 +2166,19 @@ var TicketTemplatePanel = class {
             errors.push(`\u89AA\u30C1\u30B1\u30C3\u30C8\u300C${parent}\u300D\u306F\u30C1\u30B1\u30C3\u30C8\u756A\u53F7\u3067\u306F\u3042\u308A\u307E\u305B\u3093`);
         }
       }
-      return { label, payload, errors };
+      const relates = [];
+      if (index === 0) {
+        for (const raw of renderText(template.relates, this.values).split(/[,、\s]+/)) {
+          const no = raw.replace(/^#/, "");
+          if (!no)
+            continue;
+          if (/^\d+$/.test(no))
+            relates.push(Number(no));
+          else
+            errors.push(`\u95A2\u9023\u30C1\u30B1\u30C3\u30C8\u300C${raw}\u300D\u306F\u30C1\u30B1\u30C3\u30C8\u756A\u53F7\u3067\u306F\u3042\u308A\u307E\u305B\u3093`);
+        }
+      }
+      return { label, payload, relates, errors };
     });
   }
   appendSegments(el, segments) {
@@ -2211,6 +2230,11 @@ var TicketTemplatePanel = class {
         const item = metaRow.createSpan({ cls: "rg-tpl-meta-item" });
         item.createSpan({ cls: "rg-tpl-meta-label", text: key2 });
         this.appendSegments(item, renderSegments(raw, this.values));
+      }
+      if (index === 0 && template.relates) {
+        const item = metaRow.createSpan({ cls: "rg-tpl-meta-item" });
+        item.createSpan({ cls: "rg-tpl-meta-label", text: "\u95A2\u9023\u30C1\u30B1\u30C3\u30C8" });
+        this.appendSegments(item, renderSegments(template.relates, this.values));
       }
       if (index === 0 && template.parent) {
         const item = metaRow.createSpan({ cls: "rg-tpl-meta-item" });
@@ -2308,8 +2332,17 @@ ${this.submitError}` + (doneCount > 0 ? "\n\u5185\u5BB9\u3092\u76F4\u3057\u3066\
         const payload = { ...drafts[index].payload };
         if (index > 0)
           payload.parent_issue_id = this.created[0].id;
-        this.created[index] = await this.client.createIssue(payload);
+        const issue = await this.client.createIssue(payload);
+        this.created[index] = issue;
         this.update();
+        for (const to of drafts[index].relates) {
+          try {
+            await this.client.createRelation(issue.id, to);
+          } catch (e) {
+            const message = e instanceof Error ? e.message : String(e);
+            throw new Error(`#${issue.id} \u306F\u767B\u9332\u3057\u307E\u3057\u305F\u304C\u3001\u95A2\u9023\u30C1\u30B1\u30C3\u30C8 #${to} \u3092\u4ED8\u3051\u3089\u308C\u307E\u305B\u3093\u3067\u3057\u305F(Redmine\u3067\u624B\u52D5\u3067\u8FFD\u52A0\u3057\u3066\u304F\u3060\u3055\u3044): ${message}`);
+          }
+        }
       }
       new import_obsidian7.Notice(`Redmine: ${drafts.length}\u4EF6\u306E\u30C1\u30B1\u30C3\u30C8\u3092\u767B\u9332\u3057\u307E\u3057\u305F`);
       this.plugin.settings.templateLastValues[file.path] = { ...this.values };

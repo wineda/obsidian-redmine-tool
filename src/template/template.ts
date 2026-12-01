@@ -59,6 +59,8 @@ export interface TicketTemplate {
 	project: string;
 	/** 先頭チケットの親にする既存チケット番号(任意。変数を含められる) */
 	parent: string;
+	/** 先頭チケットに「関連している」で関連付ける既存チケット番号(カンマ区切りで複数可。変数を含められる) */
+	relates: string;
 	/** 先頭が親(または単独)チケット、2件目以降がその子チケット */
 	issues: IssueTemplate[];
 	vars: TemplateVar[];
@@ -193,6 +195,7 @@ export function parseTemplate(content: string): TicketTemplate {
 	const template: TicketTemplate = {
 		project: frontmatter.project ?? "",
 		parent: frontmatter.parent ?? "",
+		relates: frontmatter.relates ?? "",
 		issues,
 		vars: [],
 		errors,
@@ -203,7 +206,7 @@ export function parseTemplate(content: string): TicketTemplate {
 
 /** テンプレート全体から変数を出現順に集める。型は最初に明示された箇所のものを採用する */
 function collectVars(template: TicketTemplate, errors: string[]): TemplateVar[] {
-	const texts: string[] = [template.parent];
+	const texts: string[] = [template.parent, template.relates];
 	for (const issue of template.issues) {
 		texts.push(issue.subject);
 		for (const key of ISSUE_FIELDS) texts.push(issue.fields[key] ?? "");

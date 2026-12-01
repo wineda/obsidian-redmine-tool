@@ -367,6 +367,13 @@ export class RedmineClient {
 		await this.request<void>("PUT", `/issues/${issueId}.json`, undefined, { issue: payload });
 	}
 
+	/** チケットの関連を追加する(relation_type: relates など) */
+	async createRelation(issueId: number, issueToId: number, relationType = "relates"): Promise<void> {
+		await this.request("POST", `/issues/${issueId}/relations.json`, undefined, {
+			relation: { issue_to_id: issueToId, relation_type: relationType },
+		});
+	}
+
 	/** チケットを新規登録し、作成されたチケットを返す */
 	async createIssue(payload: RedmineIssueCreate): Promise<RedmineIssue> {
 		const res = await this.request<{ issue: RedmineIssue }>("POST", "/issues.json", undefined, {

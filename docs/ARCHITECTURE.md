@@ -98,6 +98,7 @@ obsidian-redmine-tool/
 | `POST /issues.json` | テンプレートからのチケット登録 | `project_id`, `subject`, `description`, `tracker_id`, `parent_issue_id`, `assigned_to_id`, `fixed_version_id`, `start_date`, `due_date`, `done_ratio`, `custom_fields` |
 | `/projects/:id.json` | テンプレートの登録先プロジェクトとトラッカーの解決 | `include=trackers`(未対応なら `/trackers.json`) |
 | `/custom_fields.json` | テンプレートの `cf_名前` をIDへ解決(管理者のみ。使えなければ `/issues.json?project_id=…` の最近のチケットから収集) | — |
+| `POST /issues/:id/relations.json` | テンプレートの `relates`(登録したチケットに関連を追加) | `issue_to_id`, `relation_type=relates` |
 | `/projects.json` | 設定画面のプロジェクト選択肢 | `limit`/`offset` |
 | `/projects/:id/versions.json` | マイルストーン表示 | — |
 

@@ -37,6 +37,8 @@ interface ProjectMeta {
 interface Draft {
 	label: string;
 	payload: RedmineIssueCreate | null;
+	/** 登録後に「関連している」で関連付けるチケット番号(先頭チケットのみ) */
+	relates: number[];
 	errors: string[];
 }
 
@@ -306,7 +308,7 @@ export class TicketTemplatePanel {
 			const subject = renderText(issue.subject, this.values);
 			if (!subject) errors.push("題名が空です");
 			else if (subject.length > 255) errors.push(`題名が長すぎます(${subject.length}文字。上限255文字)`);
-			if (!meta) return { label, payload: null, errors };
+			if (!meta) return { label, payload: null, relates: [], errors };
 
 			const payload: RedmineIssueCreate = { project_id: meta.project.id, subject };
 			const description = renderText(issue.description, this.values);
@@ -393,7 +395,16 @@ export class TicketTemplatePanel {
 					else errors.push(`親チケット「${parent}」はチケット番号ではありません`);
 				}
 			}
-			return { label, payload, errors };
+			const relates: number[] = [];
+			if (index === 0) {
+				for (const raw of renderText(template.relates, this.values).split(/[,、\s]+/)) {
+					const no = raw.replace(/^#/, "");
+					if (!no) continue;
+					if (/^\d+$/.test(no)) relates.push(Number(no));
+					else errors.push(`関連チケット「${raw}」はチケット番号ではありません`);
+				}
+			}
+			return { label, payload, relates, errors };
 		});
 	}
 
@@ -442,6 +453,11 @@ export class TicketTemplatePanel {
 				const item = metaRow.createSpan({ cls: "rg-tpl-meta-item" });
 				item.createSpan({ cls: "rg-tpl-meta-label", text: key });
 				this.appendSegments(item, renderSegments(raw, this.values));
+			}
+			if (index === 0 && template.relates) {
+				const item = metaRow.createSpan({ cls: "rg-tpl-meta-item" });
+				item.createSpan({ cls: "rg-tpl-meta-label", text: "関連チケット" });
+				this.appendSegments(item, renderSegments(template.relates, this.values));
 			}
 			if (index === 0 && template.parent) {
 				const item = metaRow.createSpan({ cls: "rg-tpl-meta-item" });
@@ -539,8 +555,17 @@ export class TicketTemplatePanel {
 				if (this.created[index]) continue;
 				const payload = { ...(drafts[index].payload as RedmineIssueCreate) };
 				if (index > 0) payload.parent_issue_id = (this.created[0] as RedmineIssue).id;
-				this.created[index] = await this.client.createIssue(payload);
+				const issue = await this.client.createIssue(payload);
+				this.created[index] = issue;
 				this.update();
+				for (const to of drafts[index].relates) {
+					try {
+						await this.client.createRelation(issue.id, to);
+					} catch (e) {
+						const message = e instanceof Error ? e.message : String(e);
+						throw new Error(`#${issue.id} は登録しましたが、関連チケット #${to} を付けられませんでした(Redmineで手動で追加してください): ${message}`);
+					}
+				}
 			}
 			new Notice(`Redmine: ${drafts.length}件のチケットを登録しました`);
 			this.plugin.settings.templateLastValues[file.path] = { ...this.values };
