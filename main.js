@@ -520,6 +520,35 @@ ${details || "\u5165\u529B\u5185\u5BB9\u3092\u78BA\u8A8D\u3057\u3066\u304F\u3060
     return project;
   }
   /** プロジェクトで使えるバージョン(共有されたものを含む) */
+  /**
+   * チケットのカスタムフィールド(ID と名前)。一覧API(/custom_fields.json)は管理者しか使えないため、
+   * 使えないときはプロジェクトの最近のチケットに付いているカスタムフィールドから集める
+   */
+  async fetchIssueCustomFields(projectId) {
+    var _a;
+    try {
+      const res2 = await this.request(
+        "GET",
+        "/custom_fields.json"
+      );
+      const fields = res2.custom_fields.filter((f) => !f.customized_type || f.customized_type === "issue");
+      if (fields.length > 0)
+        return fields.map(({ id, name }) => ({ id, name }));
+    } catch (e) {
+    }
+    const res = await this.request("GET", "/issues.json", {
+      project_id: String(projectId),
+      status_id: "*",
+      sort: "id:desc",
+      limit: String(PAGE_SIZE)
+    });
+    const found = /* @__PURE__ */ new Map();
+    for (const issue of res.issues) {
+      for (const f of (_a = issue.custom_fields) != null ? _a : [])
+        found.set(f.id, f.name);
+    }
+    return Array.from(found, ([id, name]) => ({ id, name }));
+  }
   async fetchVersions(projectId) {
     const res = await this.request(
       "GET",
@@ -3830,14 +3859,16 @@ var RedmineWebView = class extends import_obsidian9.ItemView {
 var import_obsidian10 = require("obsidian");
 
 // src/template/template.ts
-var ISSUE_FIELDS = ["tracker", "assignee", "version", "start_date", "due_date"];
+var ISSUE_FIELDS = ["tracker", "assignee", "version", "start_date", "due_date", "done_ratio"];
 var FIELD_LABELS = {
   tracker: "\u30C8\u30E9\u30C3\u30AB\u30FC",
   assignee: "\u62C5\u5F53\u8005",
   version: "\u5BFE\u8C61\u30D0\u30FC\u30B8\u30E7\u30F3",
   start_date: "\u958B\u59CB\u65E5",
-  due_date: "\u671F\u65E5"
+  due_date: "\u671F\u65E5",
+  done_ratio: "\u9032\u6357\u7387"
 };
+var CUSTOM_FIELD_PREFIX = "cf_";
 var VAR_PATTERN = /\{\{\s*([^{}:?]+?)\s*(?::\s*([A-Za-z]+)\s*)?(\?)?\s*\}\}/g;
 var CHILD_HEADING = /^#\s*子チケット\s*[::]\s*(.*)$/;
 var VAR_TYPES = ["text", "multiline", "date", "member", "version"];
@@ -3851,10 +3882,11 @@ function splitFrontmatter(content) {
 function parseKeyValues(lines) {
   const result = {};
   for (const line of lines) {
-    const m = line.match(/^([A-Za-z_][\w-]*)\s*:\s*(.*)$/);
+    const m = line.match(/^([A-Za-z_][^\s:]*)\s*:\s*(.*)$/);
     if (!m)
       continue;
-    result[m[1].toLowerCase()] = unquote(m[2].trim());
+    const key2 = isCustomFieldKey(m[1]) ? CUSTOM_FIELD_PREFIX + m[1].slice(CUSTOM_FIELD_PREFIX.length) : m[1].toLowerCase();
+    result[key2] = unquote(m[2].trim());
   }
   return result;
 }
@@ -3871,6 +3903,17 @@ function unquote(value) {
   }
   return value;
 }
+function isCustomFieldKey(key2) {
+  return key2.length > CUSTOM_FIELD_PREFIX.length && key2.slice(0, CUSTOM_FIELD_PREFIX.length).toLowerCase() === CUSTOM_FIELD_PREFIX;
+}
+function pickCustomFields(source) {
+  const fields = {};
+  for (const [key2, value] of Object.entries(source)) {
+    if (isCustomFieldKey(key2))
+      fields[key2.slice(CUSTOM_FIELD_PREFIX.length)] = value;
+  }
+  return fields;
+}
 function pickFields(source) {
   const fields = {};
   for (const key2 of ISSUE_FIELDS) {
@@ -3884,6 +3927,7 @@ function parseTemplate(content) {
   const { frontmatter, body } = splitFrontmatter(content);
   const errors = [];
   const baseFields = pickFields(frontmatter);
+  const baseCustomFields = pickCustomFields(frontmatter);
   const sections = [{ subject: null, lines: [] }];
   for (const line of body.split("\n")) {
     const m = line.match(CHILD_HEADING);
@@ -3898,21 +3942,24 @@ function parseTemplate(content) {
       return {
         subject: (_a2 = frontmatter.subject) != null ? _a2 : "",
         description: section.lines.join("\n").trim(),
-        fields: { ...baseFields }
+        fields: { ...baseFields },
+        customFields: { ...baseCustomFields }
       };
     }
     const overrideLines = [];
     let i = 0;
-    while (i < section.lines.length && /^(tracker|assignee|version|start_date|due_date)\s*:/i.test(section.lines[i])) {
+    while (i < section.lines.length && /^(tracker|assignee|version|start_date|due_date|done_ratio|cf_[^\s:]+)\s*:/i.test(section.lines[i])) {
       overrideLines.push(section.lines[i]);
       i++;
     }
+    const overrides = parseKeyValues(overrideLines);
     if (!section.subject)
       errors.push(`${index}\u4EF6\u76EE\u306E\u5B50\u30C1\u30B1\u30C3\u30C8\u306B\u984C\u540D\u304C\u3042\u308A\u307E\u305B\u3093(\u300C# \u5B50\u30C1\u30B1\u30C3\u30C8: \u984C\u540D\u300D\u3068\u66F8\u3044\u3066\u304F\u3060\u3055\u3044)`);
     return {
       subject: section.subject,
       description: section.lines.slice(i).join("\n").trim(),
-      fields: { ...baseFields, ...pickFields(parseKeyValues(overrideLines)) }
+      fields: { ...baseFields, ...pickFields(overrides) },
+      customFields: { ...baseCustomFields, ...pickCustomFields(overrides) }
     };
   });
   if (!frontmatter.project)
@@ -3936,6 +3983,7 @@ function collectVars(template, errors) {
     texts.push(issue.subject);
     for (const key2 of ISSUE_FIELDS)
       texts.push((_a = issue.fields[key2]) != null ? _a : "");
+    texts.push(...Object.values(issue.customFields));
     texts.push(issue.description);
   }
   const vars = /* @__PURE__ */ new Map();
@@ -4149,11 +4197,12 @@ var TicketTemplateModal = class extends import_obsidian10.Modal {
     if (cached)
       return cached;
     const project = await this.client.fetchProjectWithTrackers(projectKey);
-    const [members, versions] = await Promise.all([
+    const [members, versions, customFields] = await Promise.all([
       this.client.fetchProjectMembers(project.id).catch(() => []),
-      this.client.fetchVersions(project.id).catch(() => [])
+      this.client.fetchVersions(project.id).catch(() => []),
+      this.client.fetchIssueCustomFields(project.id).catch(() => [])
     ]);
-    const meta = { project, members, versions };
+    const meta = { project, members, versions, customFields };
     this.metaCache.set(projectKey, meta);
     return meta;
   }
@@ -4227,7 +4276,7 @@ var TicketTemplateModal = class extends import_obsidian10.Modal {
     const meta = this.meta;
     const single = template.issues.length === 1;
     return template.issues.map((issue, index) => {
-      var _a;
+      var _a, _b, _c;
       const label = single ? "" : index === 0 ? "\u89AA" : `\u5B50${index}`;
       const errors = [];
       const field = (key2) => {
@@ -4277,6 +4326,27 @@ var TicketTemplateModal = class extends import_obsidian10.Modal {
           payload[key2] = value;
         else
           errors.push(`${FIELD_LABELS[key2]}\u300C${value}\u300D\u306F YYYY-MM-DD \u5F62\u5F0F\u3067\u306F\u3042\u308A\u307E\u305B\u3093`);
+      }
+      const doneRatio = field("done_ratio");
+      if (doneRatio) {
+        const n = Number(doneRatio.replace(/%$/, "").trim());
+        if (Number.isInteger(n) && n >= 0 && n <= 100)
+          payload.done_ratio = n;
+        else
+          errors.push(`\u9032\u6357\u7387\u300C${doneRatio}\u300D\u306F 0\u301C100 \u306E\u6574\u6570\u3067\u66F8\u3044\u3066\u304F\u3060\u3055\u3044`);
+      }
+      for (const [key2, raw] of Object.entries(issue.customFields)) {
+        const value = renderText(raw, this.values);
+        if (!value)
+          continue;
+        const id = /^\d+$/.test(key2) ? Number(key2) : (_b = this.resolveByName(meta.customFields, key2)) == null ? void 0 : _b.id;
+        if (id === void 0) {
+          errors.push(
+            `\u30AB\u30B9\u30BF\u30E0\u30D5\u30A3\u30FC\u30EB\u30C9\u300C${key2}\u300D\u304C\u898B\u3064\u304B\u308A\u307E\u305B\u3093` + (meta.customFields.length > 0 ? `(\u5019\u88DC: ${meta.customFields.map((f) => f.name).join("\u3001")})` : "")
+          );
+          continue;
+        }
+        ((_c = payload.custom_fields) != null ? _c : payload.custom_fields = []).push({ id, value });
       }
       if (payload.start_date && payload.due_date && payload.start_date > payload.due_date) {
         errors.push("\u671F\u65E5\u304C\u958B\u59CB\u65E5\u3088\u308A\u524D\u3067\u3059");
@@ -4334,6 +4404,13 @@ var TicketTemplateModal = class extends import_obsidian10.Modal {
           continue;
         const item = metaRow.createSpan({ cls: "rg-tpl-meta-item" });
         item.createSpan({ cls: "rg-tpl-meta-label", text: FIELD_LABELS[key2] });
+        this.appendSegments(item, renderSegments(raw, this.values));
+      }
+      for (const [key2, raw] of Object.entries(issue.customFields)) {
+        if (!raw)
+          continue;
+        const item = metaRow.createSpan({ cls: "rg-tpl-meta-item" });
+        item.createSpan({ cls: "rg-tpl-meta-label", text: key2 });
         this.appendSegments(item, renderSegments(raw, this.values));
       }
       if (index === 0 && template.parent) {

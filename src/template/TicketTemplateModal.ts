@@ -26,6 +26,8 @@ interface ProjectMeta {
 	project: RedmineProject;
 	members: RedmineNamedRef[];
 	versions: RedmineVersion[];
+	/** チケットのカスタムフィールド(名前→ID の解決用) */
+	customFields: RedmineNamedRef[];
 }
 
 /** 変数を置換し、名前をIDへ解決した登録直前のチケット */
@@ -180,11 +182,12 @@ export class TicketTemplateModal extends Modal {
 		if (cached) return cached;
 		const project = await this.client.fetchProjectWithTrackers(projectKey);
 		// メンバー・バージョンは権限によって取得できないことがある。その場合は候補なしで続行する
-		const [members, versions] = await Promise.all([
+		const [members, versions, customFields] = await Promise.all([
 			this.client.fetchProjectMembers(project.id).catch(() => []),
 			this.client.fetchVersions(project.id).catch(() => []),
+			this.client.fetchIssueCustomFields(project.id).catch(() => []),
 		]);
-		const meta = { project, members, versions };
+		const meta = { project, members, versions, customFields };
 		this.metaCache.set(projectKey, meta);
 		return meta;
 	}
@@ -296,6 +299,25 @@ export class TicketTemplateModal extends Modal {
 				if (DATE_PATTERN.test(value)) payload[key] = value;
 				else errors.push(`${FIELD_LABELS[key]}「${value}」は YYYY-MM-DD 形式ではありません`);
 			}
+			const doneRatio = field("done_ratio");
+			if (doneRatio) {
+				const n = Number(doneRatio.replace(/%$/, "").trim());
+				if (Number.isInteger(n) && n >= 0 && n <= 100) payload.done_ratio = n;
+				else errors.push(`進捗率「${doneRatio}」は 0〜100 の整数で書いてください`);
+			}
+			for (const [key, raw] of Object.entries(issue.customFields)) {
+				const value = renderText(raw, this.values);
+				if (!value) continue;
+				const id = /^\d+$/.test(key) ? Number(key) : this.resolveByName(meta.customFields, key)?.id;
+				if (id === undefined) {
+					errors.push(
+						`カスタムフィールド「${key}」が見つかりません` +
+							(meta.customFields.length > 0 ? `(候補: ${meta.customFields.map((f) => f.name).join("、")})` : "")
+					);
+					continue;
+				}
+				(payload.custom_fields ??= []).push({ id, value });
+			}
 			if (payload.start_date && payload.due_date && payload.start_date > payload.due_date) {
 				errors.push("期日が開始日より前です");
 			}
@@ -348,6 +370,12 @@ export class TicketTemplateModal extends Modal {
 				if (!raw) continue;
 				const item = metaRow.createSpan({ cls: "rg-tpl-meta-item" });
 				item.createSpan({ cls: "rg-tpl-meta-label", text: FIELD_LABELS[key] });
+				this.appendSegments(item, renderSegments(raw, this.values));
+			}
+			for (const [key, raw] of Object.entries(issue.customFields)) {
+				if (!raw) continue;
+				const item = metaRow.createSpan({ cls: "rg-tpl-meta-item" });
+				item.createSpan({ cls: "rg-tpl-meta-label", text: key });
 				this.appendSegments(item, renderSegments(raw, this.values));
 			}
 			if (index === 0 && template.parent) {
