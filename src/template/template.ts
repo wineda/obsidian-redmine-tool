@@ -109,6 +109,21 @@ function unquote(value: string): string {
 	return value;
 }
 
+/** カスタムフィールドの値の書き方: 「[a, b]」は複数選択、「*」は全選択肢 */
+export type CustomFieldValue = { kind: "single"; value: string } | { kind: "list"; values: string[] } | { kind: "all" };
+
+export function parseCustomFieldValue(value: string): CustomFieldValue {
+	const text = value.trim();
+	if (text === "*") return { kind: "all" };
+	const m = text.match(/^\[([\s\S]*)\]$/);
+	if (!m) return { kind: "single", value: text };
+	const values = m[1]
+		.split(/[,、\n]/)
+		.map((v) => unquote(v.trim()))
+		.filter(Boolean);
+	return { kind: "list", values };
+}
+
 function isCustomFieldKey(key: string): boolean {
 	return key.length > CUSTOM_FIELD_PREFIX.length && key.slice(0, CUSTOM_FIELD_PREFIX.length).toLowerCase() === CUSTOM_FIELD_PREFIX;
 }

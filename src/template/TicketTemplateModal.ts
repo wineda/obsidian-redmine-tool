@@ -3,6 +3,7 @@ import { archiveFileName, archiveResult, buildArchiveNote, type ArchiveInput } f
 import type RedmineGanttPlugin from "../main";
 import { RedmineClient } from "../redmine/client";
 import type {
+	IssueCustomFieldDef,
 	RedmineIssue,
 	RedmineIssueCreate,
 	RedmineNamedRef,
@@ -17,6 +18,7 @@ import {
 	TemplateVar,
 	TicketTemplate,
 	missingVars,
+	parseCustomFieldValue,
 	parseTemplate,
 	renderSegments,
 	renderText,
@@ -28,7 +30,7 @@ interface ProjectMeta {
 	members: RedmineNamedRef[];
 	versions: RedmineVersion[];
 	/** チケットのカスタムフィールド(名前→ID の解決用) */
-	customFields: RedmineNamedRef[];
+	customFields: IssueCustomFieldDef[];
 }
 
 /** 変数を置換し、名前をIDへ解決した登録直前のチケット */
@@ -343,7 +345,10 @@ export class TicketTemplatePanel {
 			for (const [key, raw] of Object.entries(issue.customFields)) {
 				const value = renderText(raw, this.values);
 				if (!value) continue;
-				const id = /^\d+$/.test(key) ? Number(key) : this.resolveByName(meta.customFields, key)?.id;
+				const def = /^\d+$/.test(key)
+					? meta.customFields.find((f) => f.id === Number(key))
+					: this.resolveByName(meta.customFields, key);
+				const id = /^\d+$/.test(key) ? Number(key) : def?.id;
 				if (id === undefined) {
 					errors.push(
 						`カスタムフィールド「${key}」が見つかりません` +
@@ -351,7 +356,32 @@ export class TicketTemplatePanel {
 					);
 					continue;
 				}
-				(payload.custom_fields ??= []).push({ id, value });
+				const parsed = parseCustomFieldValue(value);
+				let items: string[];
+				if (parsed.kind === "all") {
+					if (!def?.possibleValues?.length) {
+						errors.push(
+							`カスタムフィールド「${key}」の「*」(全選択)は選択肢を取得できる管理者のみ使えます。` +
+								"選択肢を [値1, 値2] の形で並べてください"
+						);
+						continue;
+					}
+					items = def.possibleValues;
+				} else {
+					items = parsed.kind === "list" ? parsed.values : [parsed.value];
+				}
+				// ユーザー形式のフィールド(チケット返却先など)はユーザーIDで送る。メンバー名で書けるようにする
+				const isUserField =
+					def?.format === "user" ||
+					(!def?.format && !!def && def.seenValues.length > 0 && def.seenValues.every((v) => /^\d+$/.test(v)));
+				if (isUserField) {
+					items = items.map((item) => {
+						if (/^\d+$/.test(item)) return item;
+						const member = this.resolveByName(meta.members, item);
+						return member ? String(member.id) : item;
+					});
+				}
+				(payload.custom_fields ??= []).push({ id, value: parsed.kind === "single" ? items[0] : items });
 			}
 			if (payload.start_date && payload.due_date && payload.start_date > payload.due_date) {
 				errors.push("期日が開始日より前です");

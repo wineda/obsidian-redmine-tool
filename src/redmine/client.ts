@@ -1,6 +1,7 @@
 import { requestUrl } from "obsidian";
 import type { GanttFilter, RedmineGanttSettings } from "../settings";
 import type {
+	IssueCustomFieldDef,
 	RedmineIssue,
 	RedmineIssueCreate,
 	RedmineIssuesResponse,
@@ -397,14 +398,25 @@ export class RedmineClient {
 	 * チケットのカスタムフィールド(ID と名前)。一覧API(/custom_fields.json)は管理者しか使えないため、
 	 * 使えないときはプロジェクトの最近のチケットに付いているカスタムフィールドから集める
 	 */
-	async fetchIssueCustomFields(projectId: number): Promise<RedmineNamedRef[]> {
+	async fetchIssueCustomFields(projectId: number): Promise<IssueCustomFieldDef[]> {
 		try {
-			const res = await this.request<{ custom_fields: (RedmineNamedRef & { customized_type?: string })[] }>(
-				"GET",
-				"/custom_fields.json"
-			);
+			const res = await this.request<{
+				custom_fields: (RedmineNamedRef & {
+					customized_type?: string;
+					field_format?: string;
+					possible_values?: { value: string; label?: string }[];
+				})[];
+			}>("GET", "/custom_fields.json");
 			const fields = res.custom_fields.filter((f) => !f.customized_type || f.customized_type === "issue");
-			if (fields.length > 0) return fields.map(({ id, name }) => ({ id, name }));
+			if (fields.length > 0) {
+				return fields.map((f) => ({
+					id: f.id,
+					name: f.name,
+					format: f.field_format,
+					possibleValues: f.possible_values?.map((v) => v.value),
+					seenValues: [],
+				}));
+			}
 		} catch {
 			// 管理者以外は 403。下のチケットからの収集にフォールバックする
 		}
@@ -414,11 +426,16 @@ export class RedmineClient {
 			sort: "id:desc",
 			limit: String(PAGE_SIZE),
 		});
-		const found = new Map<number, string>();
+		const found = new Map<number, IssueCustomFieldDef>();
 		for (const issue of res.issues) {
-			for (const f of issue.custom_fields ?? []) found.set(f.id, f.name);
+			for (const f of issue.custom_fields ?? []) {
+				const def = found.get(f.id) ?? { id: f.id, name: f.name, seenValues: [] };
+				const values = Array.isArray(f.value) ? f.value : f.value ? [f.value] : [];
+				for (const v of values) if (v && !def.seenValues.includes(v)) def.seenValues.push(v);
+				found.set(f.id, def);
+			}
 		}
-		return Array.from(found, ([id, name]) => ({ id, name }));
+		return Array.from(found.values());
 	}
 
 	async fetchVersions(projectId: number | string): Promise<RedmineVersion[]> {

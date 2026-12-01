@@ -534,15 +534,22 @@ ${details || "\u5165\u529B\u5185\u5BB9\u3092\u78BA\u8A8D\u3057\u3066\u304F\u3060
    * 使えないときはプロジェクトの最近のチケットに付いているカスタムフィールドから集める
    */
   async fetchIssueCustomFields(projectId) {
-    var _a;
+    var _a, _b;
     try {
-      const res2 = await this.request(
-        "GET",
-        "/custom_fields.json"
-      );
+      const res2 = await this.request("GET", "/custom_fields.json");
       const fields = res2.custom_fields.filter((f) => !f.customized_type || f.customized_type === "issue");
-      if (fields.length > 0)
-        return fields.map(({ id, name }) => ({ id, name }));
+      if (fields.length > 0) {
+        return fields.map((f) => {
+          var _a2;
+          return {
+            id: f.id,
+            name: f.name,
+            format: f.field_format,
+            possibleValues: (_a2 = f.possible_values) == null ? void 0 : _a2.map((v) => v.value),
+            seenValues: []
+          };
+        });
+      }
     } catch (e) {
     }
     const res = await this.request("GET", "/issues.json", {
@@ -553,10 +560,16 @@ ${details || "\u5165\u529B\u5185\u5BB9\u3092\u78BA\u8A8D\u3057\u3066\u304F\u3060
     });
     const found = /* @__PURE__ */ new Map();
     for (const issue of res.issues) {
-      for (const f of (_a = issue.custom_fields) != null ? _a : [])
-        found.set(f.id, f.name);
+      for (const f of (_a = issue.custom_fields) != null ? _a : []) {
+        const def = (_b = found.get(f.id)) != null ? _b : { id: f.id, name: f.name, seenValues: [] };
+        const values = Array.isArray(f.value) ? f.value : f.value ? [f.value] : [];
+        for (const v of values)
+          if (v && !def.seenValues.includes(v))
+            def.seenValues.push(v);
+        found.set(f.id, def);
+      }
     }
-    return Array.from(found, ([id, name]) => ({ id, name }));
+    return Array.from(found.values());
   }
   async fetchVersions(projectId) {
     const res = await this.request(
@@ -1555,6 +1568,16 @@ function unquote(value) {
   }
   return value;
 }
+function parseCustomFieldValue(value) {
+  const text = value.trim();
+  if (text === "*")
+    return { kind: "all" };
+  const m = text.match(/^\[([\s\S]*)\]$/);
+  if (!m)
+    return { kind: "single", value: text };
+  const values = m[1].split(/[,、\n]/).map((v) => unquote(v.trim())).filter(Boolean);
+  return { kind: "list", values };
+}
 function isCustomFieldKey(key2) {
   return key2.length > CUSTOM_FIELD_PREFIX.length && key2.slice(0, CUSTOM_FIELD_PREFIX.length).toLowerCase() === CUSTOM_FIELD_PREFIX;
 }
@@ -2092,14 +2115,37 @@ var TicketTemplatePanel = class {
         const value = renderText(raw, this.values);
         if (!value)
           continue;
-        const id = /^\d+$/.test(key2) ? Number(key2) : (_b = this.resolveByName(meta.customFields, key2)) == null ? void 0 : _b.id;
+        const def = /^\d+$/.test(key2) ? meta.customFields.find((f) => f.id === Number(key2)) : this.resolveByName(meta.customFields, key2);
+        const id = /^\d+$/.test(key2) ? Number(key2) : def == null ? void 0 : def.id;
         if (id === void 0) {
           errors.push(
             `\u30AB\u30B9\u30BF\u30E0\u30D5\u30A3\u30FC\u30EB\u30C9\u300C${key2}\u300D\u304C\u898B\u3064\u304B\u308A\u307E\u305B\u3093` + (meta.customFields.length > 0 ? `(\u5019\u88DC: ${meta.customFields.map((f) => f.name).join("\u3001")})` : "")
           );
           continue;
         }
-        ((_c = payload.custom_fields) != null ? _c : payload.custom_fields = []).push({ id, value });
+        const parsed = parseCustomFieldValue(value);
+        let items;
+        if (parsed.kind === "all") {
+          if (!((_b = def == null ? void 0 : def.possibleValues) == null ? void 0 : _b.length)) {
+            errors.push(
+              `\u30AB\u30B9\u30BF\u30E0\u30D5\u30A3\u30FC\u30EB\u30C9\u300C${key2}\u300D\u306E\u300C*\u300D(\u5168\u9078\u629E)\u306F\u9078\u629E\u80A2\u3092\u53D6\u5F97\u3067\u304D\u308B\u7BA1\u7406\u8005\u306E\u307F\u4F7F\u3048\u307E\u3059\u3002\u9078\u629E\u80A2\u3092 [\u50241, \u50242] \u306E\u5F62\u3067\u4E26\u3079\u3066\u304F\u3060\u3055\u3044`
+            );
+            continue;
+          }
+          items = def.possibleValues;
+        } else {
+          items = parsed.kind === "list" ? parsed.values : [parsed.value];
+        }
+        const isUserField = (def == null ? void 0 : def.format) === "user" || !(def == null ? void 0 : def.format) && !!def && def.seenValues.length > 0 && def.seenValues.every((v) => /^\d+$/.test(v));
+        if (isUserField) {
+          items = items.map((item) => {
+            if (/^\d+$/.test(item))
+              return item;
+            const member = this.resolveByName(meta.members, item);
+            return member ? String(member.id) : item;
+          });
+        }
+        ((_c = payload.custom_fields) != null ? _c : payload.custom_fields = []).push({ id, value: parsed.kind === "single" ? items[0] : items });
       }
       if (payload.start_date && payload.due_date && payload.start_date > payload.due_date) {
         errors.push("\u671F\u65E5\u304C\u958B\u59CB\u65E5\u3088\u308A\u524D\u3067\u3059");

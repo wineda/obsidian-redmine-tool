@@ -67,7 +67,20 @@ export interface RedmineIssueCreate {
 	start_date?: string;
 	due_date?: string;
 	done_ratio?: number;
-	custom_fields?: { id: number; value: string }[];
+	/** 複数選択のフィールドは配列で送る */
+	custom_fields?: { id: number; value: string | string[] }[];
+}
+
+/** チケットのカスタムフィールドの定義(テンプレートの cf_名前 の解決用) */
+export interface IssueCustomFieldDef {
+	id: number;
+	name: string;
+	/** 形式(list / user など)。管理者APIで取れたときだけ */
+	format?: string;
+	/** 選択肢。管理者APIで取れたときだけ */
+	possibleValues?: string[];
+	/** 最近のチケットで実際に入っていた値(形式が分からないときの推定用) */
+	seenValues: string[];
 }
 
 export interface RedmineProjectsResponse {
