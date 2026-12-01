@@ -504,6 +504,12 @@ ${details || "\u5165\u529B\u5185\u5BB9\u3092\u78BA\u8A8D\u3057\u3066\u304F\u3060
   async updateIssue(issueId, payload) {
     await this.request("PUT", `/issues/${issueId}.json`, void 0, { issue: payload });
   }
+  /** チケットの関連を追加する(relation_type: relates など) */
+  async createRelation(issueId, issueToId, relationType = "relates") {
+    await this.request("POST", `/issues/${issueId}/relations.json`, void 0, {
+      relation: { issue_to_id: issueToId, relation_type: relationType }
+    });
+  }
   /** チケットを新規登録し、作成されたチケットを返す */
   async createIssue(payload) {
     const res = await this.request("POST", "/issues.json", void 0, {
@@ -534,15 +540,22 @@ ${details || "\u5165\u529B\u5185\u5BB9\u3092\u78BA\u8A8D\u3057\u3066\u304F\u3060
    * 使えないときはプロジェクトの最近のチケットに付いているカスタムフィールドから集める
    */
   async fetchIssueCustomFields(projectId) {
-    var _a;
+    var _a, _b;
     try {
-      const res2 = await this.request(
-        "GET",
-        "/custom_fields.json"
-      );
+      const res2 = await this.request("GET", "/custom_fields.json");
       const fields = res2.custom_fields.filter((f) => !f.customized_type || f.customized_type === "issue");
-      if (fields.length > 0)
-        return fields.map(({ id, name }) => ({ id, name }));
+      if (fields.length > 0) {
+        return fields.map((f) => {
+          var _a2;
+          return {
+            id: f.id,
+            name: f.name,
+            format: f.field_format,
+            possibleValues: (_a2 = f.possible_values) == null ? void 0 : _a2.map((v) => v.value),
+            seenValues: []
+          };
+        });
+      }
     } catch (e) {
     }
     const res = await this.request("GET", "/issues.json", {
@@ -553,10 +566,16 @@ ${details || "\u5165\u529B\u5185\u5BB9\u3092\u78BA\u8A8D\u3057\u3066\u304F\u3060
     });
     const found = /* @__PURE__ */ new Map();
     for (const issue of res.issues) {
-      for (const f of (_a = issue.custom_fields) != null ? _a : [])
-        found.set(f.id, f.name);
+      for (const f of (_a = issue.custom_fields) != null ? _a : []) {
+        const def = (_b = found.get(f.id)) != null ? _b : { id: f.id, name: f.name, seenValues: [] };
+        const values = Array.isArray(f.value) ? f.value : f.value ? [f.value] : [];
+        for (const v of values)
+          if (v && !def.seenValues.includes(v))
+            def.seenValues.push(v);
+        found.set(f.id, def);
+      }
     }
-    return Array.from(found, ([id, name]) => ({ id, name }));
+    return Array.from(found.values());
   }
   async fetchVersions(projectId) {
     const res = await this.request(
@@ -1555,6 +1574,16 @@ function unquote(value) {
   }
   return value;
 }
+function parseCustomFieldValue(value) {
+  const text = value.trim();
+  if (text === "*")
+    return { kind: "all" };
+  const m = text.match(/^\[([\s\S]*)\]$/);
+  if (!m)
+    return { kind: "single", value: text };
+  const values = m[1].split(/[,、\n]/).map((v) => unquote(v.trim())).filter(Boolean);
+  return { kind: "list", values };
+}
 function isCustomFieldKey(key2) {
   return key2.length > CUSTOM_FIELD_PREFIX.length && key2.slice(0, CUSTOM_FIELD_PREFIX.length).toLowerCase() === CUSTOM_FIELD_PREFIX;
 }
@@ -1575,7 +1604,7 @@ function pickFields(source) {
   return fields;
 }
 function parseTemplate(content) {
-  var _a, _b;
+  var _a, _b, _c;
   const { frontmatter, body } = splitFrontmatter(content);
   const errors = [];
   const baseFields = pickFields(frontmatter);
@@ -1621,6 +1650,7 @@ function parseTemplate(content) {
   const template = {
     project: (_a = frontmatter.project) != null ? _a : "",
     parent: (_b = frontmatter.parent) != null ? _b : "",
+    relates: (_c = frontmatter.relates) != null ? _c : "",
     issues,
     vars: [],
     errors
@@ -1630,7 +1660,7 @@ function parseTemplate(content) {
 }
 function collectVars(template, errors) {
   var _a, _b, _c;
-  const texts = [template.parent];
+  const texts = [template.parent, template.relates];
   for (const issue of template.issues) {
     texts.push(issue.subject);
     for (const key2 of ISSUE_FIELDS)
@@ -2042,7 +2072,7 @@ var TicketTemplatePanel = class {
       else if (subject.length > 255)
         errors.push(`\u984C\u540D\u304C\u9577\u3059\u304E\u307E\u3059(${subject.length}\u6587\u5B57\u3002\u4E0A\u9650255\u6587\u5B57)`);
       if (!meta)
-        return { label, payload: null, errors };
+        return { label, payload: null, relates: [], errors };
       const payload = { project_id: meta.project.id, subject };
       const description = renderText(issue.description, this.values);
       if (description)
@@ -2092,14 +2122,37 @@ var TicketTemplatePanel = class {
         const value = renderText(raw, this.values);
         if (!value)
           continue;
-        const id = /^\d+$/.test(key2) ? Number(key2) : (_b = this.resolveByName(meta.customFields, key2)) == null ? void 0 : _b.id;
+        const def = /^\d+$/.test(key2) ? meta.customFields.find((f) => f.id === Number(key2)) : this.resolveByName(meta.customFields, key2);
+        const id = /^\d+$/.test(key2) ? Number(key2) : def == null ? void 0 : def.id;
         if (id === void 0) {
           errors.push(
             `\u30AB\u30B9\u30BF\u30E0\u30D5\u30A3\u30FC\u30EB\u30C9\u300C${key2}\u300D\u304C\u898B\u3064\u304B\u308A\u307E\u305B\u3093` + (meta.customFields.length > 0 ? `(\u5019\u88DC: ${meta.customFields.map((f) => f.name).join("\u3001")})` : "")
           );
           continue;
         }
-        ((_c = payload.custom_fields) != null ? _c : payload.custom_fields = []).push({ id, value });
+        const parsed = parseCustomFieldValue(value);
+        let items;
+        if (parsed.kind === "all") {
+          if (!((_b = def == null ? void 0 : def.possibleValues) == null ? void 0 : _b.length)) {
+            errors.push(
+              `\u30AB\u30B9\u30BF\u30E0\u30D5\u30A3\u30FC\u30EB\u30C9\u300C${key2}\u300D\u306E\u300C*\u300D(\u5168\u9078\u629E)\u306F\u9078\u629E\u80A2\u3092\u53D6\u5F97\u3067\u304D\u308B\u7BA1\u7406\u8005\u306E\u307F\u4F7F\u3048\u307E\u3059\u3002\u9078\u629E\u80A2\u3092 [\u50241, \u50242] \u306E\u5F62\u3067\u4E26\u3079\u3066\u304F\u3060\u3055\u3044`
+            );
+            continue;
+          }
+          items = def.possibleValues;
+        } else {
+          items = parsed.kind === "list" ? parsed.values : [parsed.value];
+        }
+        const isUserField = (def == null ? void 0 : def.format) === "user" || !(def == null ? void 0 : def.format) && !!def && def.seenValues.length > 0 && def.seenValues.every((v) => /^\d+$/.test(v));
+        if (isUserField) {
+          items = items.map((item) => {
+            if (/^\d+$/.test(item))
+              return item;
+            const member = this.resolveByName(meta.members, item);
+            return member ? String(member.id) : item;
+          });
+        }
+        ((_c = payload.custom_fields) != null ? _c : payload.custom_fields = []).push({ id, value: parsed.kind === "single" ? items[0] : items });
       }
       if (payload.start_date && payload.due_date && payload.start_date > payload.due_date) {
         errors.push("\u671F\u65E5\u304C\u958B\u59CB\u65E5\u3088\u308A\u524D\u3067\u3059");
@@ -2113,7 +2166,19 @@ var TicketTemplatePanel = class {
             errors.push(`\u89AA\u30C1\u30B1\u30C3\u30C8\u300C${parent}\u300D\u306F\u30C1\u30B1\u30C3\u30C8\u756A\u53F7\u3067\u306F\u3042\u308A\u307E\u305B\u3093`);
         }
       }
-      return { label, payload, errors };
+      const relates = [];
+      if (index === 0) {
+        for (const raw of renderText(template.relates, this.values).split(/[,、\s]+/)) {
+          const no = raw.replace(/^#/, "");
+          if (!no)
+            continue;
+          if (/^\d+$/.test(no))
+            relates.push(Number(no));
+          else
+            errors.push(`\u95A2\u9023\u30C1\u30B1\u30C3\u30C8\u300C${raw}\u300D\u306F\u30C1\u30B1\u30C3\u30C8\u756A\u53F7\u3067\u306F\u3042\u308A\u307E\u305B\u3093`);
+        }
+      }
+      return { label, payload, relates, errors };
     });
   }
   appendSegments(el, segments) {
@@ -2165,6 +2230,11 @@ var TicketTemplatePanel = class {
         const item = metaRow.createSpan({ cls: "rg-tpl-meta-item" });
         item.createSpan({ cls: "rg-tpl-meta-label", text: key2 });
         this.appendSegments(item, renderSegments(raw, this.values));
+      }
+      if (index === 0 && template.relates) {
+        const item = metaRow.createSpan({ cls: "rg-tpl-meta-item" });
+        item.createSpan({ cls: "rg-tpl-meta-label", text: "\u95A2\u9023\u30C1\u30B1\u30C3\u30C8" });
+        this.appendSegments(item, renderSegments(template.relates, this.values));
       }
       if (index === 0 && template.parent) {
         const item = metaRow.createSpan({ cls: "rg-tpl-meta-item" });
@@ -2262,8 +2332,17 @@ ${this.submitError}` + (doneCount > 0 ? "\n\u5185\u5BB9\u3092\u76F4\u3057\u3066\
         const payload = { ...drafts[index].payload };
         if (index > 0)
           payload.parent_issue_id = this.created[0].id;
-        this.created[index] = await this.client.createIssue(payload);
+        const issue = await this.client.createIssue(payload);
+        this.created[index] = issue;
         this.update();
+        for (const to of drafts[index].relates) {
+          try {
+            await this.client.createRelation(issue.id, to);
+          } catch (e) {
+            const message = e instanceof Error ? e.message : String(e);
+            throw new Error(`#${issue.id} \u306F\u767B\u9332\u3057\u307E\u3057\u305F\u304C\u3001\u95A2\u9023\u30C1\u30B1\u30C3\u30C8 #${to} \u3092\u4ED8\u3051\u3089\u308C\u307E\u305B\u3093\u3067\u3057\u305F(Redmine\u3067\u624B\u52D5\u3067\u8FFD\u52A0\u3057\u3066\u304F\u3060\u3055\u3044): ${message}`);
+          }
+        }
       }
       new import_obsidian7.Notice(`Redmine: ${drafts.length}\u4EF6\u306E\u30C1\u30B1\u30C3\u30C8\u3092\u767B\u9332\u3057\u307E\u3057\u305F`);
       this.plugin.settings.templateLastValues[file.path] = { ...this.values };
