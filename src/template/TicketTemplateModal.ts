@@ -61,7 +61,23 @@ export function listTemplateFiles(app: App, folder: string): TFile[] {
  * 左に「書き換える項目」の入力欄、右に置換後のプレビューを並べ、
  * 先頭チケット → 子チケットの順に POST /issues.json で登録する。
  */
-export class TicketTemplateModal extends Modal {
+export interface TicketTemplatePanelOptions {
+	initialFile?: TFile;
+	/**
+	 * ビューの中に埋め込んで使う。テンプレートは外側の一覧で選ぶので見出しの選択欄を出さず、
+	 * 「キャンセル」の代わりに登録後の「続けて登録」を出す
+	 */
+	embedded?: boolean;
+	/** キャンセル・閉じる・ノートを開くを押したとき(モーダルを閉じる) */
+	onClose?: () => void;
+	/** この操作で1件以上登録したとき(ガントビューの再取得用) */
+	onCreated?: () => void;
+}
+
+/**
+ * テンプレートからの起票フォーム本体。モーダル(TicketTemplateModal)とガントビューの「チケット登録」表示の両方で使う。
+ */
+export class TicketTemplatePanel {
 	private client: RedmineClient;
 	private files: TFile[] = [];
 	private file: TFile | null = null;
@@ -81,18 +97,31 @@ export class TicketTemplateModal extends Modal {
 	private previewEl: HTMLElement;
 	private footerEl: HTMLElement;
 
-	/** 1件以上登録してダイアログを閉じたときに呼ぶ(ガントビューの再取得用) */
-	onCreated: (() => void) | null = null;
-
-	constructor(app: App, private plugin: RedmineGanttPlugin, initialFile?: TFile) {
-		super(app);
+	constructor(
+		private app: App,
+		private plugin: RedmineGanttPlugin,
+		private contentEl: HTMLElement,
+		private opts: TicketTemplatePanelOptions = {}
+	) {
 		this.client = new RedmineClient(plugin.settings);
-		this.file = initialFile ?? null;
+		this.file = opts.initialFile ?? null;
 	}
 
-	onOpen(): void {
-		this.modalEl.addClass("rg-tpl-modal");
-		this.titleEl.setText("テンプレートからチケットを起票");
+	get currentFile(): TFile | null {
+		return this.file;
+	}
+
+	/** 別のテンプレートに切り替える(入力値はそのテンプレートの前回値になる) */
+	setFile(file: TFile): void {
+		this.file = file;
+		this.render();
+	}
+
+	private close(): void {
+		this.opts.onClose?.();
+	}
+
+	render(): void {
 		this.files = listTemplateFiles(this.app, this.plugin.settings.templateFolder);
 		if (this.file && !this.files.includes(this.file)) this.files.unshift(this.file);
 		if (!this.file) this.file = this.files[0] ?? null;
@@ -110,23 +139,28 @@ export class TicketTemplateModal extends Modal {
 		}
 
 		const header = contentEl.createDiv({ cls: "rg-tpl-header" });
-		header.createSpan({ text: "テンプレート" });
-		const select = header.createEl("select", { cls: "dropdown" });
-		for (const file of this.files) {
-			select.createEl("option", { text: file.basename, value: file.path });
+		if (this.opts.embedded) {
+			header.createDiv({ cls: "rg-tpl-title", text: this.file.basename });
+		} else {
+			header.createSpan({ text: "テンプレート" });
+			const select = header.createEl("select", { cls: "dropdown" });
+			for (const file of this.files) {
+				select.createEl("option", { text: file.basename, value: file.path });
+			}
+			select.value = this.file.path;
+			select.addEventListener("change", () => {
+				this.file = this.files.find((f) => f.path === select.value) ?? null;
+				void this.loadTemplate(true);
+			});
 		}
-		select.value = this.file.path;
-		select.addEventListener("change", () => {
-			this.file = this.files.find((f) => f.path === select.value) ?? null;
-			void this.loadTemplate(true);
-		});
 		const reloadBtn = header.createEl("button", { text: "再読込" });
 		reloadBtn.setAttr("title", "ノートを編集したあとに読み込み直す(入力値は保持)");
 		reloadBtn.addEventListener("click", () => void this.loadTemplate(false));
 		const openBtn = header.createEl("button", { text: "ノートを開く" });
 		openBtn.addEventListener("click", () => {
 			if (!this.file) return;
-			void this.app.workspace.getLeaf(false).openFile(this.file);
+			// ビュー内では表示中のガントを置き換えないよう新しいタブで開く
+			void this.app.workspace.getLeaf(this.opts.embedded ? "tab" : false).openFile(this.file);
 			this.close();
 		});
 
@@ -138,10 +172,6 @@ export class TicketTemplateModal extends Modal {
 		void this.loadTemplate(true);
 	}
 
-	onClose(): void {
-		this.contentEl.empty();
-		if (this.onCreated && this.created.some(Boolean)) this.onCreated();
-	}
 
 	/** ノートを読んでテンプレートを解析し、プロジェクトの選択肢を取得して描画する */
 	private async loadTemplate(resetValues: boolean): Promise<void> {
@@ -435,8 +465,16 @@ export class TicketTemplateModal extends Modal {
 		}
 
 		const buttons = el.createDiv({ cls: "rg-tpl-buttons" });
-		const closeBtn = buttons.createEl("button", { text: allDone ? "閉じる" : "キャンセル" });
-		closeBtn.addEventListener("click", () => this.close());
+		if (this.opts.embedded) {
+			if (allDone) {
+				const againBtn = buttons.createEl("button", { text: "続けて登録" });
+				againBtn.setAttr("title", "入力値を残したまま、新しいチケットとして登録し直す");
+				againBtn.addEventListener("click", () => void this.loadTemplate(false));
+			}
+		} else {
+			const closeBtn = buttons.createEl("button", { text: allDone ? "閉じる" : "キャンセル" });
+			closeBtn.addEventListener("click", () => this.close());
+		}
 		if (allDone) {
 			const first = this.created[0];
 			if (first) {
@@ -484,6 +522,7 @@ export class TicketTemplateModal extends Modal {
 			this.submitting = false;
 			this.update();
 		}
+		if (attempted.some((tried, index) => tried && this.created[index])) this.opts.onCreated?.();
 		if (attempted.some(Boolean)) await this.writeArchive(template, file);
 	}
 
@@ -516,5 +555,25 @@ export class TicketTemplateModal extends Modal {
 			console.error("[Redmine Gantt] 起票結果の記録に失敗", e);
 			new Notice("Redmine: 起票結果の記録ノートを作成できませんでした");
 		}
+	}
+}
+
+/** テンプレートからチケットを起票するモーダル(コマンド・リボンから開く) */
+export class TicketTemplateModal extends Modal {
+	constructor(app: App, private plugin: RedmineGanttPlugin, private initialFile?: TFile) {
+		super(app);
+	}
+
+	onOpen(): void {
+		this.modalEl.addClass("rg-tpl-modal");
+		this.titleEl.setText("テンプレートからチケットを起票");
+		new TicketTemplatePanel(this.app, this.plugin, this.contentEl, {
+			initialFile: this.initialFile,
+			onClose: () => this.close(),
+		}).render();
+	}
+
+	onClose(): void {
+		this.contentEl.empty();
 	}
 }

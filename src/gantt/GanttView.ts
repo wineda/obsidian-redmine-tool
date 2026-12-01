@@ -6,7 +6,7 @@ import type { RedmineIssue } from "../redmine/types";
 import type { GanttFilter, GanttScale, PlanGroup, PlanKind, ViewMode } from "../settings";
 import { IssueEditModal } from "../issue/IssueEditModal";
 import { PlanModal } from "../plan/PlanModal";
-import { TicketTemplateModal, listTemplateFiles } from "../template/TicketTemplateModal";
+import { TicketTemplatePanel, listTemplateFiles } from "../template/TicketTemplateModal";
 import { GroupPopover, PlanPopover, closePlanPopover } from "../plan/PlanPopover";
 import {
 	PlanSnapshot,
@@ -64,6 +64,10 @@ export class GanttView extends ItemView {
 	private rawIssues: RedmineIssue[] | null = null;
 	private statusEl: HTMLElement | null = null;
 	private chartEl: HTMLElement | null = null;
+	private toolbarEl: HTMLElement | null = null;
+	/** 表示モード「チケット登録」の領域と、そこで選んでいるテンプレート */
+	private registerEl: HTMLElement | null = null;
+	private registerFile: TFile | null = null;
 	private scaleSelect: HTMLSelectElement | null = null;
 	private rangeControls: HTMLElement | null = null;
 	private monthInput: HTMLInputElement | null = null;
@@ -120,6 +124,7 @@ export class GanttView extends ItemView {
 		container.addClass("rg-view");
 
 		const toolbar = container.createDiv({ cls: "rg-toolbar" });
+		this.toolbarEl = toolbar;
 
 		const refreshBtn = toolbar.createEl("button", { cls: "rg-toolbar-btn" });
 		setIcon(refreshBtn, "refresh-cw");
@@ -131,6 +136,7 @@ export class GanttView extends ItemView {
 		for (const [value, label] of [
 			["gantt", "ガント"],
 			["table", "テーブル"],
+			["register", "チケット登録"],
 		] as const) {
 			const option = modeSelect.createEl("option", { text: label });
 			option.value = value;
@@ -140,7 +146,8 @@ export class GanttView extends ItemView {
 			this.plugin.settings.viewMode = modeSelect.value as ViewMode;
 			void this.plugin.saveSettings();
 			this.updateScaleVisibility();
-			this.renderView();
+			if (modeSelect.value === "register") this.renderRegister();
+			else this.renderView();
 		});
 
 		const filterSelect = toolbar.createEl("select", { cls: "dropdown rg-filter-select" });
@@ -286,12 +293,6 @@ export class GanttView extends ItemView {
 		planBtn.setAttr("aria-label", "予定の一覧を編集");
 		planBtn.addEventListener("click", () => this.openPlanModal());
 
-		// テンプレートからチケットを起票
-		const templateBtn = toolbar.createEl("button", { cls: "rg-toolbar-btn" });
-		setIcon(templateBtn, "copy-plus");
-		templateBtn.setAttr("aria-label", "テンプレートからチケットを起票");
-		templateBtn.addEventListener("click", (e) => this.openTemplateMenu(e));
-
 		this.statusEl = toolbar.createDiv({ cls: "rg-status" });
 
 		this.assigneePanel = toolbar.createDiv({ cls: "rg-assignee-panel" });
@@ -314,7 +315,9 @@ export class GanttView extends ItemView {
 		this.chartEl = container.createDiv({ cls: "rg-chart-container" });
 		// スクロールするとポップオーバーの位置がずれるので閉じる
 		this.chartEl.addEventListener("scroll", () => closePlanPopover());
+		this.registerEl = container.createDiv({ cls: "rg-register" });
 		this.updateScaleVisibility();
+		if (this.plugin.settings.viewMode === "register") this.renderRegister();
 
 		await this.refresh();
 	}
@@ -327,6 +330,12 @@ export class GanttView extends ItemView {
 	}
 
 	private updateScaleVisibility(): void {
+		const isRegister = this.plugin.settings.viewMode === "register";
+		// チケット登録の表示ではチケット一覧用の操作(フィルタ・絞り込みなど)を隠す
+		this.toolbarEl?.toggleClass("is-register", isRegister);
+		this.chartEl?.toggleClass("rg-hidden", isRegister);
+		this.registerEl?.toggleClass("rg-hidden", !isRegister);
+		if (isRegister) this.legendEl?.hide();
 		const isTable = this.plugin.settings.viewMode === "table";
 		const ganttDisplay = isTable ? "none" : "";
 		if (this.scaleSelect) this.scaleSelect.style.display = ganttDisplay;
@@ -348,29 +357,6 @@ export class GanttView extends ItemView {
 
 	private ganttRange(): TimeRange {
 		return monthRange(this.rangeYear, this.rangeMonth, this.rangeMonths);
-	}
-
-	/** テンプレートの一覧をメニューで出し、選んだテンプレートで起票ダイアログを開く。登録したら再取得する */
-	private openTemplateMenu(e: MouseEvent): void {
-		const open = (file?: TFile) => {
-			const modal = new TicketTemplateModal(this.app, this.plugin, file);
-			modal.onCreated = () => void this.refresh();
-			modal.open();
-		};
-		const files = listTemplateFiles(this.app, this.plugin.settings.templateFolder);
-		const menu = new Menu();
-		for (const file of files) {
-			menu.addItem((item) => item.setTitle(file.basename).setIcon("file-text").onClick(() => open(file)));
-		}
-		if (files.length === 0) {
-			menu.addItem((item) =>
-				item
-					.setTitle("テンプレートの見本を作成")
-					.setIcon("file-plus")
-					.onClick(() => void this.plugin.createSampleTemplate())
-			);
-		}
-		menu.showAtMouseEvent(e);
 	}
 
 	async refresh(): Promise<void> {
@@ -951,7 +937,62 @@ export class GanttView extends ItemView {
 		).open();
 	}
 
+	/**
+	 * 表示モード「チケット登録」: 左にテンプレートの一覧、右に選んだテンプレートの入力欄とプレビュー。
+	 * 登録したらチケット一覧を再取得しておく(ガント・テーブルに戻ったときに新しいチケットが出る)
+	 */
+	private renderRegister(): void {
+		const el = this.registerEl;
+		if (!el) return;
+		el.empty();
+		const files = listTemplateFiles(this.app, this.plugin.settings.templateFolder);
+		const list = el.createDiv({ cls: "rg-register-list" });
+		const panelEl = el.createDiv({ cls: "rg-register-panel" });
+
+		list.createDiv({ cls: "rg-register-list-head", text: "テンプレート" });
+		if (files.length === 0) {
+			list.createDiv({
+				cls: "rg-tpl-note",
+				text: `フォルダ「${this.plugin.settings.templateFolder}」にテンプレートがありません。`,
+			});
+			const sampleBtn = list.createEl("button", { text: "見本を作成" });
+			sampleBtn.addEventListener("click", () => void this.plugin.createSampleTemplate());
+			return;
+		}
+		const current =
+			files.find((f) => f.path === this.registerFile?.path) ?? files[0];
+		this.registerFile = current;
+
+		const panel = new TicketTemplatePanel(this.app, this.plugin, panelEl, {
+			initialFile: current,
+			embedded: true,
+			onCreated: () => void this.refresh(),
+		});
+		const items: HTMLElement[] = [];
+		for (const file of files) {
+			const item = list.createDiv({ cls: "rg-register-item" });
+			item.toggleClass("is-active", file === current);
+			items.push(item);
+			item.createSpan({ cls: "rg-register-item-name", text: file.basename });
+			const editBtn = item.createEl("button", { cls: "clickable-icon rg-register-item-edit" });
+			setIcon(editBtn, "pencil");
+			editBtn.setAttr("aria-label", "テンプレートのノートを開いて編集");
+			editBtn.addEventListener("click", (e) => {
+				e.stopPropagation();
+				void this.app.workspace.getLeaf("tab").openFile(file);
+			});
+			item.addEventListener("click", () => {
+				if (this.registerFile === file) return;
+				this.registerFile = file;
+				items.forEach((other) => other.toggleClass("is-active", other === item));
+				panel.setFile(file);
+			});
+		}
+		panel.render();
+	}
+
 	private renderView(): void {
+		if (this.plugin.settings.viewMode === "register") return;
 		if (!this.chartEl || !this.rawIssues) return;
 		// 描画し直すとポップオーバーの位置の基準がなくなるので閉じる
 		closePlanPopover();

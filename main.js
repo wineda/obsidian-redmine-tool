@@ -1821,10 +1821,12 @@ function listTemplateFiles(app, folder) {
   const prefix = folder ? folder.replace(/\/+$/, "") + "/" : "";
   return app.vault.getMarkdownFiles().filter((f) => f.path.startsWith(prefix)).sort((a, b) => a.path.localeCompare(b.path, "ja"));
 }
-var TicketTemplateModal = class extends import_obsidian7.Modal {
-  constructor(app, plugin, initialFile) {
-    super(app);
+var TicketTemplatePanel = class {
+  constructor(app, plugin, contentEl, opts = {}) {
+    this.app = app;
     this.plugin = plugin;
+    this.contentEl = contentEl;
+    this.opts = opts;
     this.files = [];
     this.file = null;
     this.template = null;
@@ -1838,15 +1840,24 @@ var TicketTemplateModal = class extends import_obsidian7.Modal {
     this.submitError = "";
     /** 読み込みの世代。テンプレートを素早く切り替えたとき、古い読み込み結果で上書きしないため */
     this.loadSeq = 0;
-    /** 1件以上登録してダイアログを閉じたときに呼ぶ(ガントビューの再取得用) */
-    this.onCreated = null;
-    this.client = new RedmineClient(plugin.settings);
-    this.file = initialFile != null ? initialFile : null;
-  }
-  onOpen() {
     var _a;
-    this.modalEl.addClass("rg-tpl-modal");
-    this.titleEl.setText("\u30C6\u30F3\u30D7\u30EC\u30FC\u30C8\u304B\u3089\u30C1\u30B1\u30C3\u30C8\u3092\u8D77\u7968");
+    this.client = new RedmineClient(plugin.settings);
+    this.file = (_a = opts.initialFile) != null ? _a : null;
+  }
+  get currentFile() {
+    return this.file;
+  }
+  /** 別のテンプレートに切り替える(入力値はそのテンプレートの前回値になる) */
+  setFile(file) {
+    this.file = file;
+    this.render();
+  }
+  close() {
+    var _a, _b;
+    (_b = (_a = this.opts).onClose) == null ? void 0 : _b.call(_a);
+  }
+  render() {
+    var _a;
     this.files = listTemplateFiles(this.app, this.plugin.settings.templateFolder);
     if (this.file && !this.files.includes(this.file))
       this.files.unshift(this.file);
@@ -1863,17 +1874,21 @@ var TicketTemplateModal = class extends import_obsidian7.Modal {
       return;
     }
     const header = contentEl.createDiv({ cls: "rg-tpl-header" });
-    header.createSpan({ text: "\u30C6\u30F3\u30D7\u30EC\u30FC\u30C8" });
-    const select = header.createEl("select", { cls: "dropdown" });
-    for (const file of this.files) {
-      select.createEl("option", { text: file.basename, value: file.path });
+    if (this.opts.embedded) {
+      header.createDiv({ cls: "rg-tpl-title", text: this.file.basename });
+    } else {
+      header.createSpan({ text: "\u30C6\u30F3\u30D7\u30EC\u30FC\u30C8" });
+      const select = header.createEl("select", { cls: "dropdown" });
+      for (const file of this.files) {
+        select.createEl("option", { text: file.basename, value: file.path });
+      }
+      select.value = this.file.path;
+      select.addEventListener("change", () => {
+        var _a2;
+        this.file = (_a2 = this.files.find((f) => f.path === select.value)) != null ? _a2 : null;
+        void this.loadTemplate(true);
+      });
     }
-    select.value = this.file.path;
-    select.addEventListener("change", () => {
-      var _a2;
-      this.file = (_a2 = this.files.find((f) => f.path === select.value)) != null ? _a2 : null;
-      void this.loadTemplate(true);
-    });
     const reloadBtn = header.createEl("button", { text: "\u518D\u8AAD\u8FBC" });
     reloadBtn.setAttr("title", "\u30CE\u30FC\u30C8\u3092\u7DE8\u96C6\u3057\u305F\u3042\u3068\u306B\u8AAD\u307F\u8FBC\u307F\u76F4\u3059(\u5165\u529B\u5024\u306F\u4FDD\u6301)");
     reloadBtn.addEventListener("click", () => void this.loadTemplate(false));
@@ -1881,7 +1896,7 @@ var TicketTemplateModal = class extends import_obsidian7.Modal {
     openBtn.addEventListener("click", () => {
       if (!this.file)
         return;
-      void this.app.workspace.getLeaf(false).openFile(this.file);
+      void this.app.workspace.getLeaf(this.opts.embedded ? "tab" : false).openFile(this.file);
       this.close();
     });
     const body = contentEl.createDiv({ cls: "rg-tpl-body" });
@@ -1889,11 +1904,6 @@ var TicketTemplateModal = class extends import_obsidian7.Modal {
     this.previewEl = body.createDiv({ cls: "rg-tpl-preview" });
     this.footerEl = contentEl.createDiv({ cls: "rg-tpl-footer" });
     void this.loadTemplate(true);
-  }
-  onClose() {
-    this.contentEl.empty();
-    if (this.onCreated && this.created.some(Boolean))
-      this.onCreated();
   }
   /** ノートを読んでテンプレートを解析し、プロジェクトの選択肢を取得して描画する */
   async loadTemplate(resetValues) {
@@ -2206,8 +2216,16 @@ ${this.submitError}` + (doneCount > 0 ? "\n\u5185\u5BB9\u3092\u76F4\u3057\u3066\
       });
     }
     const buttons = el.createDiv({ cls: "rg-tpl-buttons" });
-    const closeBtn = buttons.createEl("button", { text: allDone ? "\u9589\u3058\u308B" : "\u30AD\u30E3\u30F3\u30BB\u30EB" });
-    closeBtn.addEventListener("click", () => this.close());
+    if (this.opts.embedded) {
+      if (allDone) {
+        const againBtn = buttons.createEl("button", { text: "\u7D9A\u3051\u3066\u767B\u9332" });
+        againBtn.setAttr("title", "\u5165\u529B\u5024\u3092\u6B8B\u3057\u305F\u307E\u307E\u3001\u65B0\u3057\u3044\u30C1\u30B1\u30C3\u30C8\u3068\u3057\u3066\u767B\u9332\u3057\u76F4\u3059");
+        againBtn.addEventListener("click", () => void this.loadTemplate(false));
+      }
+    } else {
+      const closeBtn = buttons.createEl("button", { text: allDone ? "\u9589\u3058\u308B" : "\u30AD\u30E3\u30F3\u30BB\u30EB" });
+      closeBtn.addEventListener("click", () => this.close());
+    }
     if (allDone) {
       const first = this.created[0];
       if (first) {
@@ -2225,6 +2243,7 @@ ${this.submitError}` + (doneCount > 0 ? "\n\u5185\u5BB9\u3092\u76F4\u3057\u3066\
   }
   /** 先頭チケット → 子チケットの順に登録する。失敗したらそこで止め、登録済みの分は保持する */
   async submit() {
+    var _a, _b;
     const template = this.template;
     const file = this.file;
     if (!template || !file || this.submitting)
@@ -2256,6 +2275,8 @@ ${this.submitError}` + (doneCount > 0 ? "\n\u5185\u5BB9\u3092\u76F4\u3057\u3066\
       this.submitting = false;
       this.update();
     }
+    if (attempted.some((tried, index) => tried && this.created[index]))
+      (_b = (_a = this.opts).onCreated) == null ? void 0 : _b.call(_a);
     if (attempted.some(Boolean))
       await this.writeArchive(template, file);
   }
@@ -2293,6 +2314,24 @@ ${this.submitError}` + (doneCount > 0 ? "\n\u5185\u5BB9\u3092\u76F4\u3057\u3066\
       console.error("[Redmine Gantt] \u8D77\u7968\u7D50\u679C\u306E\u8A18\u9332\u306B\u5931\u6557", e);
       new import_obsidian7.Notice("Redmine: \u8D77\u7968\u7D50\u679C\u306E\u8A18\u9332\u30CE\u30FC\u30C8\u3092\u4F5C\u6210\u3067\u304D\u307E\u305B\u3093\u3067\u3057\u305F");
     }
+  }
+};
+var TicketTemplateModal = class extends import_obsidian7.Modal {
+  constructor(app, plugin, initialFile) {
+    super(app);
+    this.plugin = plugin;
+    this.initialFile = initialFile;
+  }
+  onOpen() {
+    this.modalEl.addClass("rg-tpl-modal");
+    this.titleEl.setText("\u30C6\u30F3\u30D7\u30EC\u30FC\u30C8\u304B\u3089\u30C1\u30B1\u30C3\u30C8\u3092\u8D77\u7968");
+    new TicketTemplatePanel(this.app, this.plugin, this.contentEl, {
+      initialFile: this.initialFile,
+      onClose: () => this.close()
+    }).render();
+  }
+  onClose() {
+    this.contentEl.empty();
   }
 };
 
@@ -3741,6 +3780,10 @@ var GanttView = class extends import_obsidian9.ItemView {
     this.rawIssues = null;
     this.statusEl = null;
     this.chartEl = null;
+    this.toolbarEl = null;
+    /** 表示モード「チケット登録」の領域と、そこで選んでいるテンプレート */
+    this.registerEl = null;
+    this.registerFile = null;
     this.scaleSelect = null;
     this.rangeControls = null;
     this.monthInput = null;
@@ -3782,6 +3825,7 @@ var GanttView = class extends import_obsidian9.ItemView {
     container.empty();
     container.addClass("rg-view");
     const toolbar = container.createDiv({ cls: "rg-toolbar" });
+    this.toolbarEl = toolbar;
     const refreshBtn = toolbar.createEl("button", { cls: "rg-toolbar-btn" });
     (0, import_obsidian9.setIcon)(refreshBtn, "refresh-cw");
     refreshBtn.setAttr("aria-label", "\u518D\u53D6\u5F97");
@@ -3789,7 +3833,8 @@ var GanttView = class extends import_obsidian9.ItemView {
     const modeSelect = toolbar.createEl("select", { cls: "dropdown rg-mode-select" });
     for (const [value, label] of [
       ["gantt", "\u30AC\u30F3\u30C8"],
-      ["table", "\u30C6\u30FC\u30D6\u30EB"]
+      ["table", "\u30C6\u30FC\u30D6\u30EB"],
+      ["register", "\u30C1\u30B1\u30C3\u30C8\u767B\u9332"]
     ]) {
       const option = modeSelect.createEl("option", { text: label });
       option.value = value;
@@ -3799,7 +3844,10 @@ var GanttView = class extends import_obsidian9.ItemView {
       this.plugin.settings.viewMode = modeSelect.value;
       void this.plugin.saveSettings();
       this.updateScaleVisibility();
-      this.renderView();
+      if (modeSelect.value === "register")
+        this.renderRegister();
+      else
+        this.renderView();
     });
     const filterSelect = toolbar.createEl("select", { cls: "dropdown rg-filter-select" });
     const namedFilters = this.plugin.settings.filters.filter((f) => f.name);
@@ -3926,10 +3974,6 @@ var GanttView = class extends import_obsidian9.ItemView {
     (0, import_obsidian9.setIcon)(planBtn, "calendar-range");
     planBtn.setAttr("aria-label", "\u4E88\u5B9A\u306E\u4E00\u89A7\u3092\u7DE8\u96C6");
     planBtn.addEventListener("click", () => this.openPlanModal());
-    const templateBtn = toolbar.createEl("button", { cls: "rg-toolbar-btn" });
-    (0, import_obsidian9.setIcon)(templateBtn, "copy-plus");
-    templateBtn.setAttr("aria-label", "\u30C6\u30F3\u30D7\u30EC\u30FC\u30C8\u304B\u3089\u30C1\u30B1\u30C3\u30C8\u3092\u8D77\u7968");
-    templateBtn.addEventListener("click", (e) => this.openTemplateMenu(e));
     this.statusEl = toolbar.createDiv({ cls: "rg-status" });
     this.assigneePanel = toolbar.createDiv({ cls: "rg-assignee-panel" });
     this.assigneePanel.hide();
@@ -3944,7 +3988,10 @@ var GanttView = class extends import_obsidian9.ItemView {
     this.legendEl.hide();
     this.chartEl = container.createDiv({ cls: "rg-chart-container" });
     this.chartEl.addEventListener("scroll", () => closePlanPopover());
+    this.registerEl = container.createDiv({ cls: "rg-register" });
     this.updateScaleVisibility();
+    if (this.plugin.settings.viewMode === "register")
+      this.renderRegister();
     await this.refresh();
   }
   /** 選択中の表示フィルタ。未選択・無効なときは null */
@@ -3956,6 +4003,13 @@ var GanttView = class extends import_obsidian9.ItemView {
     return (_a = this.plugin.settings.filters.find((f) => f.name === name)) != null ? _a : null;
   }
   updateScaleVisibility() {
+    var _a, _b, _c, _d;
+    const isRegister = this.plugin.settings.viewMode === "register";
+    (_a = this.toolbarEl) == null ? void 0 : _a.toggleClass("is-register", isRegister);
+    (_b = this.chartEl) == null ? void 0 : _b.toggleClass("rg-hidden", isRegister);
+    (_c = this.registerEl) == null ? void 0 : _c.toggleClass("rg-hidden", !isRegister);
+    if (isRegister)
+      (_d = this.legendEl) == null ? void 0 : _d.hide();
     const isTable = this.plugin.settings.viewMode === "table";
     const ganttDisplay = isTable ? "none" : "";
     if (this.scaleSelect)
@@ -3978,25 +4032,6 @@ var GanttView = class extends import_obsidian9.ItemView {
   }
   ganttRange() {
     return monthRange(this.rangeYear, this.rangeMonth, this.rangeMonths);
-  }
-  /** テンプレートの一覧をメニューで出し、選んだテンプレートで起票ダイアログを開く。登録したら再取得する */
-  openTemplateMenu(e) {
-    const open = (file) => {
-      const modal = new TicketTemplateModal(this.app, this.plugin, file);
-      modal.onCreated = () => void this.refresh();
-      modal.open();
-    };
-    const files = listTemplateFiles(this.app, this.plugin.settings.templateFolder);
-    const menu = new import_obsidian9.Menu();
-    for (const file of files) {
-      menu.addItem((item) => item.setTitle(file.basename).setIcon("file-text").onClick(() => open(file)));
-    }
-    if (files.length === 0) {
-      menu.addItem(
-        (item) => item.setTitle("\u30C6\u30F3\u30D7\u30EC\u30FC\u30C8\u306E\u898B\u672C\u3092\u4F5C\u6210").setIcon("file-plus").onClick(() => void this.plugin.createSampleTemplate())
-      );
-    }
-    menu.showAtMouseEvent(e);
   }
   async refresh() {
     if (this.loading || !this.chartEl)
@@ -4537,7 +4572,65 @@ var GanttView = class extends import_obsidian9.ItemView {
       }
     ).open();
   }
+  /**
+   * 表示モード「チケット登録」: 左にテンプレートの一覧、右に選んだテンプレートの入力欄とプレビュー。
+   * 登録したらチケット一覧を再取得しておく(ガント・テーブルに戻ったときに新しいチケットが出る)
+   */
+  renderRegister() {
+    var _a;
+    const el = this.registerEl;
+    if (!el)
+      return;
+    el.empty();
+    const files = listTemplateFiles(this.app, this.plugin.settings.templateFolder);
+    const list = el.createDiv({ cls: "rg-register-list" });
+    const panelEl = el.createDiv({ cls: "rg-register-panel" });
+    list.createDiv({ cls: "rg-register-list-head", text: "\u30C6\u30F3\u30D7\u30EC\u30FC\u30C8" });
+    if (files.length === 0) {
+      list.createDiv({
+        cls: "rg-tpl-note",
+        text: `\u30D5\u30A9\u30EB\u30C0\u300C${this.plugin.settings.templateFolder}\u300D\u306B\u30C6\u30F3\u30D7\u30EC\u30FC\u30C8\u304C\u3042\u308A\u307E\u305B\u3093\u3002`
+      });
+      const sampleBtn = list.createEl("button", { text: "\u898B\u672C\u3092\u4F5C\u6210" });
+      sampleBtn.addEventListener("click", () => void this.plugin.createSampleTemplate());
+      return;
+    }
+    const current = (_a = files.find((f) => {
+      var _a2;
+      return f.path === ((_a2 = this.registerFile) == null ? void 0 : _a2.path);
+    })) != null ? _a : files[0];
+    this.registerFile = current;
+    const panel = new TicketTemplatePanel(this.app, this.plugin, panelEl, {
+      initialFile: current,
+      embedded: true,
+      onCreated: () => void this.refresh()
+    });
+    const items = [];
+    for (const file of files) {
+      const item = list.createDiv({ cls: "rg-register-item" });
+      item.toggleClass("is-active", file === current);
+      items.push(item);
+      item.createSpan({ cls: "rg-register-item-name", text: file.basename });
+      const editBtn = item.createEl("button", { cls: "clickable-icon rg-register-item-edit" });
+      (0, import_obsidian9.setIcon)(editBtn, "pencil");
+      editBtn.setAttr("aria-label", "\u30C6\u30F3\u30D7\u30EC\u30FC\u30C8\u306E\u30CE\u30FC\u30C8\u3092\u958B\u3044\u3066\u7DE8\u96C6");
+      editBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        void this.app.workspace.getLeaf("tab").openFile(file);
+      });
+      item.addEventListener("click", () => {
+        if (this.registerFile === file)
+          return;
+        this.registerFile = file;
+        items.forEach((other) => other.toggleClass("is-active", other === item));
+        panel.setFile(file);
+      });
+    }
+    panel.render();
+  }
   renderView() {
+    if (this.plugin.settings.viewMode === "register")
+      return;
     if (!this.chartEl || !this.rawIssues)
       return;
     closePlanPopover();

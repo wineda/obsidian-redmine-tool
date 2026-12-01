@@ -19,7 +19,7 @@ export interface GanttFilter {
 	value: string;
 }
 
-export type ViewMode = "gantt" | "table";
+export type ViewMode = "gantt" | "table" | "register";
 
 /** 担当者の固定色。フィルタや絞り込みの選択にかかわらず常にこの色で表示する */
 export interface AssigneeColor {
