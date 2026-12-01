@@ -19,7 +19,7 @@
  *   子チケットの説明…
  */
 
-export type VarType = "text" | "date" | "member" | "version";
+export type VarType = "text" | "multiline" | "date" | "member" | "version";
 
 export interface TemplateVar {
 	name: string;
@@ -60,7 +60,7 @@ export interface TicketTemplate {
 
 const VAR_PATTERN = /\{\{\s*([^{}:?]+?)\s*(?::\s*([A-Za-z]+)\s*)?(\?)?\s*\}\}/g;
 const CHILD_HEADING = /^#\s*子チケット\s*[::]\s*(.*)$/;
-const VAR_TYPES: VarType[] = ["text", "date", "member", "version"];
+const VAR_TYPES: VarType[] = ["text", "multiline", "date", "member", "version"];
 
 /** ノート全文を frontmatter(key: value の並び)と本文に分ける */
 export function splitFrontmatter(content: string): { frontmatter: Record<string, string>; body: string } {
@@ -173,7 +173,7 @@ function collectVars(template: TicketTemplate, errors: string[]): TemplateVar[] 
 			if (m[2]) {
 				const t = m[2].toLowerCase() as VarType;
 				if (VAR_TYPES.includes(t)) type = t;
-				else errors.push(`変数「${name}」の種類「${m[2]}」は使えません(text / date / member / version)`);
+				else errors.push(`変数「${name}」の種類「${m[2]}」は使えません(text / multiline / date / member / version)`);
 			}
 			const entry = vars.get(name) ?? { type: null, optional: false };
 			if (type && entry.type && entry.type !== type) {
