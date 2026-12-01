@@ -1553,3 +1553,100 @@ body.rg-resizing {
 		height: auto;
 	}
 }
+
+/* 表示モード「チケット登録」 */
+.rg-hidden {
+	display: none !important;
+}
+
+.rg-toolbar.is-register > :not(.rg-mode-select) {
+	display: none !important;
+}
+
+.rg-register {
+	flex: 1 1 auto;
+	display: grid;
+	grid-template-columns: minmax(160px, 220px) 1fr;
+	gap: 16px;
+	padding: 12px;
+	min-height: 0;
+	overflow: hidden;
+}
+
+.rg-register-list {
+	overflow-y: auto;
+	min-height: 0;
+	border-right: 1px solid var(--background-modifier-border);
+	padding-right: 12px;
+}
+
+.rg-register-list-head {
+	font-size: var(--font-ui-small);
+	color: var(--text-muted);
+	margin-bottom: 6px;
+}
+
+.rg-register-item {
+	display: flex;
+	align-items: center;
+	gap: 4px;
+	padding: 4px 8px;
+	border-radius: var(--radius-s);
+	cursor: pointer;
+}
+
+.rg-register-item:hover {
+	background: var(--background-modifier-hover);
+}
+
+.rg-register-item.is-active {
+	background: var(--background-modifier-active-hover);
+	color: var(--text-accent);
+}
+
+.rg-register-item-name {
+	flex: 1;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.rg-register-item-edit {
+	flex: 0 0 auto;
+	opacity: 0.6;
+}
+
+.rg-register-item:hover .rg-register-item-edit {
+	opacity: 1;
+}
+
+.rg-register-panel {
+	display: flex;
+	flex-direction: column;
+	min-height: 0;
+	min-width: 0;
+}
+
+.rg-register-panel .rg-tpl-body {
+	flex: 1 1 auto;
+	height: auto;
+	min-height: 0;
+}
+
+.rg-tpl-title {
+	flex: 1;
+	font-weight: var(--font-semibold);
+}
+
+@media (max-width: 700px) {
+	.rg-register {
+		grid-template-columns: 1fr;
+		overflow-y: auto;
+	}
+
+	.rg-register-list {
+		border-right: none;
+		padding-right: 0;
+	}
+}

@@ -1,7 +1,7 @@
 {
 	"id": "redmine-gantt",
 	"name": "Redmine Gantt",
-	"version": "0.6.0",
+	"version": "0.7.0",
 	"minAppVersion": "1.4.0",
 	"description": "Display Redmine tickets as a Gantt chart and create tickets from templates.",
 	"author": "wineda",
