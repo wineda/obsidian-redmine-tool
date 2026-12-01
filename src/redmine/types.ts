@@ -66,6 +66,8 @@ export interface RedmineIssueCreate {
 	fixed_version_id?: number;
 	start_date?: string;
 	due_date?: string;
+	done_ratio?: number;
+	custom_fields?: { id: number; value: string }[];
 }
 
 export interface RedmineProjectsResponse {

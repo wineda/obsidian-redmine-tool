@@ -393,6 +393,34 @@ export class RedmineClient {
 	}
 
 	/** プロジェクトで使えるバージョン(共有されたものを含む) */
+	/**
+	 * チケットのカスタムフィールド(ID と名前)。一覧API(/custom_fields.json)は管理者しか使えないため、
+	 * 使えないときはプロジェクトの最近のチケットに付いているカスタムフィールドから集める
+	 */
+	async fetchIssueCustomFields(projectId: number): Promise<RedmineNamedRef[]> {
+		try {
+			const res = await this.request<{ custom_fields: (RedmineNamedRef & { customized_type?: string })[] }>(
+				"GET",
+				"/custom_fields.json"
+			);
+			const fields = res.custom_fields.filter((f) => !f.customized_type || f.customized_type === "issue");
+			if (fields.length > 0) return fields.map(({ id, name }) => ({ id, name }));
+		} catch {
+			// 管理者以外は 403。下のチケットからの収集にフォールバックする
+		}
+		const res = await this.request<RedmineIssuesResponse>("GET", "/issues.json", {
+			project_id: String(projectId),
+			status_id: "*",
+			sort: "id:desc",
+			limit: String(PAGE_SIZE),
+		});
+		const found = new Map<number, string>();
+		for (const issue of res.issues) {
+			for (const f of issue.custom_fields ?? []) found.set(f.id, f.name);
+		}
+		return Array.from(found, ([id, name]) => ({ id, name }));
+	}
+
 	async fetchVersions(projectId: number | string): Promise<RedmineVersion[]> {
 		const res = await this.request<{ versions: RedmineVersion[] }>(
 			"GET",

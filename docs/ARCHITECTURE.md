@@ -95,8 +95,9 @@ obsidian-redmine-tool/
 | `/issue_statuses.json` | 編集モーダルのステータス選択肢 | — |
 | `/projects/:id/memberships.json` | 編集モーダルの担当者候補 | `limit`/`offset` |
 | `PUT /issues/:id.json` | チケットのフィールド更新 | `status_id`, `assigned_to_id`, `start_date`, `due_date`, `done_ratio`, `custom_fields` |
-| `POST /issues.json` | テンプレートからのチケット登録 | `project_id`, `subject`, `description`, `tracker_id`, `parent_issue_id`, `assigned_to_id`, `fixed_version_id`, `start_date`, `due_date` |
+| `POST /issues.json` | テンプレートからのチケット登録 | `project_id`, `subject`, `description`, `tracker_id`, `parent_issue_id`, `assigned_to_id`, `fixed_version_id`, `start_date`, `due_date`, `done_ratio`, `custom_fields` |
 | `/projects/:id.json` | テンプレートの登録先プロジェクトとトラッカーの解決 | `include=trackers`(未対応なら `/trackers.json`) |
+| `/custom_fields.json` | テンプレートの `cf_名前` をIDへ解決(管理者のみ。使えなければ `/issues.json?project_id=…` の最近のチケットから収集) | — |
 | `/projects.json` | 設定画面のプロジェクト選択肢 | `limit`/`offset` |
 | `/projects/:id/versions.json` | マイルストーン表示 | — |
 
