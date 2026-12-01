@@ -81,6 +81,9 @@ export class TicketTemplateModal extends Modal {
 	private previewEl: HTMLElement;
 	private footerEl: HTMLElement;
 
+	/** 1件以上登録してダイアログを閉じたときに呼ぶ(ガントビューの再取得用) */
+	onCreated: (() => void) | null = null;
+
 	constructor(app: App, private plugin: RedmineGanttPlugin, initialFile?: TFile) {
 		super(app);
 		this.client = new RedmineClient(plugin.settings);
@@ -137,6 +140,7 @@ export class TicketTemplateModal extends Modal {
 
 	onClose(): void {
 		this.contentEl.empty();
+		if (this.onCreated && this.created.some(Boolean)) this.onCreated();
 	}
 
 	/** ノートを読んでテンプレートを解析し、プロジェクトの選択肢を取得して描画する */

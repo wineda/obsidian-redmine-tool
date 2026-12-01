@@ -1,4 +1,4 @@
-import { ItemView, Menu, Notice, Platform, WorkspaceLeaf, setIcon } from "obsidian";
+import { ItemView, Menu, Notice, Platform, TFile, WorkspaceLeaf, setIcon } from "obsidian";
 import type RedmineGanttPlugin from "../main";
 import { RedmineClient } from "../redmine/client";
 import { buildGanttModel, GanttModel } from "../redmine/mapper";
@@ -6,6 +6,7 @@ import type { RedmineIssue } from "../redmine/types";
 import type { GanttFilter, GanttScale, PlanGroup, PlanKind, ViewMode } from "../settings";
 import { IssueEditModal } from "../issue/IssueEditModal";
 import { PlanModal } from "../plan/PlanModal";
+import { TicketTemplateModal, listTemplateFiles } from "../template/TicketTemplateModal";
 import { GroupPopover, PlanPopover, closePlanPopover } from "../plan/PlanPopover";
 import {
 	PlanSnapshot,
@@ -285,6 +286,12 @@ export class GanttView extends ItemView {
 		planBtn.setAttr("aria-label", "予定の一覧を編集");
 		planBtn.addEventListener("click", () => this.openPlanModal());
 
+		// テンプレートからチケットを起票
+		const templateBtn = toolbar.createEl("button", { cls: "rg-toolbar-btn" });
+		setIcon(templateBtn, "copy-plus");
+		templateBtn.setAttr("aria-label", "テンプレートからチケットを起票");
+		templateBtn.addEventListener("click", (e) => this.openTemplateMenu(e));
+
 		this.statusEl = toolbar.createDiv({ cls: "rg-status" });
 
 		this.assigneePanel = toolbar.createDiv({ cls: "rg-assignee-panel" });
@@ -341,6 +348,29 @@ export class GanttView extends ItemView {
 
 	private ganttRange(): TimeRange {
 		return monthRange(this.rangeYear, this.rangeMonth, this.rangeMonths);
+	}
+
+	/** テンプレートの一覧をメニューで出し、選んだテンプレートで起票ダイアログを開く。登録したら再取得する */
+	private openTemplateMenu(e: MouseEvent): void {
+		const open = (file?: TFile) => {
+			const modal = new TicketTemplateModal(this.app, this.plugin, file);
+			modal.onCreated = () => void this.refresh();
+			modal.open();
+		};
+		const files = listTemplateFiles(this.app, this.plugin.settings.templateFolder);
+		const menu = new Menu();
+		for (const file of files) {
+			menu.addItem((item) => item.setTitle(file.basename).setIcon("file-text").onClick(() => open(file)));
+		}
+		if (files.length === 0) {
+			menu.addItem((item) =>
+				item
+					.setTitle("テンプレートの見本を作成")
+					.setIcon("file-plus")
+					.onClick(() => void this.plugin.createSampleTemplate())
+			);
+		}
+		menu.showAtMouseEvent(e);
 	}
 
 	async refresh(): Promise<void> {
