@@ -1419,8 +1419,14 @@ body.rg-resizing {
 }
 
 .rg-tpl-field input,
-.rg-tpl-field select {
+.rg-tpl-field select,
+.rg-tpl-field textarea {
 	width: 100%;
+}
+
+.rg-tpl-field textarea {
+	resize: vertical;
+	font-family: var(--font-monospace);
 }
 
 .rg-tpl-card {

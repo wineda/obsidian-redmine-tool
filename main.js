@@ -3840,7 +3840,7 @@ var FIELD_LABELS = {
 };
 var VAR_PATTERN = /\{\{\s*([^{}:?]+?)\s*(?::\s*([A-Za-z]+)\s*)?(\?)?\s*\}\}/g;
 var CHILD_HEADING = /^#\s*子チケット\s*[::]\s*(.*)$/;
-var VAR_TYPES = ["text", "date", "member", "version"];
+var VAR_TYPES = ["text", "multiline", "date", "member", "version"];
 function splitFrontmatter(content) {
   const text = content.replace(/\r\n/g, "\n");
   const m = text.match(/^---\n([\s\S]*?)\n---[ \t]*(?:\n|$)/);
@@ -3948,7 +3948,7 @@ function collectVars(template, errors) {
         if (VAR_TYPES.includes(t))
           type = t;
         else
-          errors.push(`\u5909\u6570\u300C${name}\u300D\u306E\u7A2E\u985E\u300C${m[2]}\u300D\u306F\u4F7F\u3048\u307E\u305B\u3093(text / date / member / version)`);
+          errors.push(`\u5909\u6570\u300C${name}\u300D\u306E\u7A2E\u985E\u300C${m[2]}\u300D\u306F\u4F7F\u3048\u307E\u305B\u3093(text / multiline / date / member / version)`);
       }
       const entry = (_b = vars.get(name)) != null ? _b : { type: null, optional: false };
       if (type && entry.type && entry.type !== type) {
@@ -4025,6 +4025,7 @@ due_date: {{\u78BA\u8A8D\u671F\u65E5:date}}
 var DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 var VAR_TYPE_HINT = {
   text: "",
+  multiline: "\u8907\u6570\u884C",
   date: "\u65E5\u4ED8",
   member: "\u30E1\u30F3\u30D0\u30FC",
   version: "\u30D0\u30FC\u30B8\u30E7\u30F3"
@@ -4196,6 +4197,8 @@ var TicketTemplateModal = class extends import_obsidian10.Modal {
         input.createEl("option", { text: "(\u9078\u629E\u3057\u3066\u304F\u3060\u3055\u3044)", value: "" });
         for (const option of options)
           input.createEl("option", { text: option, value: option });
+      } else if (v.type === "multiline") {
+        input = row.createEl("textarea", { attr: { rows: "4" } });
       } else {
         input = row.createEl("input", { type: v.type === "date" ? "date" : "text" });
       }

@@ -38,6 +38,7 @@ interface Draft {
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 const VAR_TYPE_HINT: Record<TemplateVar["type"], string> = {
 	text: "",
+	multiline: "複数行",
 	date: "日付",
 	member: "メンバー",
 	version: "バージョン",
@@ -220,11 +221,14 @@ export class TicketTemplateModal extends Modal {
 			if (hint) name.createSpan({ cls: "rg-tpl-field-hint", text: hint });
 
 			const options = this.optionsFor(v);
-			let input: HTMLInputElement | HTMLSelectElement;
+			let input: HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement;
 			if (options) {
 				input = row.createEl("select", { cls: "dropdown" });
 				input.createEl("option", { text: "(選択してください)", value: "" });
 				for (const option of options) input.createEl("option", { text: option, value: option });
+			} else if (v.type === "multiline") {
+				// 改版内容の箇条書きなど、行をまとめて入れる欄。値の改行はそのまま説明に入る
+				input = row.createEl("textarea", { attr: { rows: "4" } });
 			} else {
 				input = row.createEl("input", { type: v.type === "date" ? "date" : "text" });
 			}
